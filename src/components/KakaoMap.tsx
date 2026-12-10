@@ -1,0 +1,410 @@
+import { useEffect, useRef, useState } from "react";
+import type { Apartment, Dataset } from "@/data/holdings";
+import { bubblePrice } from "@/lib/holdings";
+
+// 카카오 JavaScript 키는 공개용(publishable) 키라 코드에 둡니다.
+const KAKAO_JS_KEY = "cc3a79ad2588a0170606561b35bdd664";
+const SDK_URL = `https://dapi.kakao.com/v2/maps/sdk.js?appkey=${KAKAO_JS_KEY}&autoload=false&libraries=services`;
+
+type KakaoLatLng = object;
+interface KakaoBounds {
+  extend(latlng: KakaoLatLng): void;
+}
+interface KakaoMapInstance {
+  setBounds(bounds: KakaoBounds, pt?: number, pr?: number, pb?: number, pl?: number): void;
+  panTo(latlng: KakaoLatLng): void;
+  relayout(): void;
+}
+interface KakaoOverlay {
+  setMap(map: KakaoMapInstance | null): void;
+  setZIndex(z: number): void;
+}
+interface KakaoPlaceResult {
+  x: string;
+  y: string;
+  place_name: string;
+  address_name: string;
+  road_address_name: string;
+  category_group_code: string;
+}
+interface KakaoNamespace {
+  maps: {
+    load(callback: () => void): void;
+    LatLng: new (lat: number, lng: number) => KakaoLatLng;
+    LatLngBounds: new () => KakaoBounds;
+    Map: new (el: HTMLElement, options: { center: KakaoLatLng; level: number }) => KakaoMapInstance;
+    CustomOverlay: new (options: {
+      position: KakaoLatLng;
+      content: HTMLElement;
+      yAnchor: number;
+      clickable: boolean;
+    }) => KakaoOverlay;
+    event: {
+      addListener(target: KakaoMapInstance, type: string, handler: () => void): void;
+    };
+    services: {
+      Geocoder: new () => {
+        addressSearch(
+          address: string,
+          callback: (result: { x: string; y: string }[], status: string) => void,
+        ): void;
+      };
+      Places: new () => {
+        keywordSearch(
+          keyword: string,
+          callback: (result: KakaoPlaceResult[], status: string) => void,
+          options?: { size?: number },
+        ): void;
+      };
+      Status: { OK: string; ZERO_RESULT: string; ERROR: string };
+    };
+  };
+}
+
+declare global {
+  interface Window {
+    kakao?: KakaoNamespace;
+  }
+}
+
+let sdkPromise: Promise<KakaoNamespace> | undefined;
+
+function isGenericApartmentName(name: string): boolean {
+  const trimmed = name.trim();
+  if (!trimmed) return true;
+  return /^(?:미기재|[가-힣0-9]+(?:동|리))\s*아파트$/u.test(trimmed);
+}
+
+function simplifiedComplexName(name: string): string {
+  return name
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/아파트$/u, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function extractRegionTokens(address: string): { gu: string | null; dong: string | null } {
+  const tokens = address.trim().split(/\s+/);
+  const gu = tokens.find((t) => /[구군]$/u.test(t)) ?? null;
+  const dong = tokens.find((t) => /(?:동[0-9]*가?|읍|면|리)$/u.test(t)) ?? null;
+  return { gu, dong };
+}
+
+function searchKeywordPlace(
+  kakao: KakaoNamespace,
+  keyword: string,
+  address: string,
+): Promise<{ lat: number; lng: number } | null> {
+  return new Promise((resolve) => {
+    const { gu, dong } = extractRegionTokens(address);
+    new kakao.maps.services.Places().keywordSearch(
+      keyword,
+      (result, status) => {
+        if (status !== kakao.maps.services.Status.OK || result.length === 0) {
+          return resolve(null);
+        }
+        // 같은 구/군(또는 세종시) 내 결과만 후보로 삼아 타 지역 오매칭을 막습니다.
+        const inRegion = result.filter((item) => {
+          const fullAddr = `${item.address_name} ${item.road_address_name}`;
+          if (gu) return fullAddr.includes(gu);
+          if (dong) return fullAddr.includes(dong);
+          return true;
+        });
+        const pool = inRegion.length > 0 ? inRegion : result;
+        const best =
+          pool.find((item) => item.category_group_code === "AT4" && (!dong || item.address_name.includes(dong))) ??
+          pool.find((item) => item.category_group_code === "AT4") ??
+          pool.find((item) => dong && item.address_name.includes(dong)) ??
+          pool[0];
+
+        const lat = Number(best?.y);
+        const lng = Number(best?.x);
+        if (!best || !isFinite(lat) || !isFinite(lng)) return resolve(null);
+        resolve({ lat, lng });
+      },
+      { size: 10 },
+    );
+  });
+}
+
+function searchRawAddress(
+  kakao: KakaoNamespace,
+  address: string,
+): Promise<{ lat: number; lng: number } | null> {
+  return new Promise((resolve) => {
+    new kakao.maps.services.Geocoder().addressSearch(address, (result, status) => {
+      const first = result[0];
+      const lat = Number(first?.y);
+      const lng = Number(first?.x);
+      if (status !== kakao.maps.services.Status.OK || !first || !isFinite(lat) || !isFinite(lng)) {
+        return resolve(null);
+      }
+      resolve({ lat, lng });
+    });
+  });
+}
+
+/**
+ * 주소와 단지명으로 위도·경도를 찾습니다.
+ * 법정동까지만 있는 주소라도 단지명이 있으면 카카오 장소(키워드) 검색으로 실제 아파트 좌표를 우선 찾고,
+ * 찾지 못하면 행정구역 주소 좌표로 대체합니다.
+ */
+export async function geocodeAddress(
+  address: string,
+  apartmentName?: string,
+): Promise<{ lat: number; lng: number } | null> {
+  const kakao = await loadKakao();
+  const cleanAddr = address.trim();
+  const cleanName = (apartmentName ?? "").trim();
+
+  if (cleanName && !isGenericApartmentName(cleanName)) {
+    const byFullKeyword = await searchKeywordPlace(kakao, `${cleanAddr} ${cleanName}`, cleanAddr);
+    if (byFullKeyword) return byFullKeyword;
+
+    const shortName = simplifiedComplexName(cleanName);
+    if (shortName && shortName !== cleanName) {
+      const byShortKeyword = await searchKeywordPlace(kakao, `${cleanAddr} ${shortName}`, cleanAddr);
+      if (byShortKeyword) return byShortKeyword;
+    }
+  }
+
+  return searchRawAddress(kakao, cleanAddr);
+}
+
+function loadKakao(): Promise<KakaoNamespace> {
+  if (sdkPromise) return sdkPromise;
+  sdkPromise = new Promise<KakaoNamespace>((resolve, reject) => {
+    const ready = () => {
+      const kakao = window.kakao;
+      if (!kakao) return reject(new Error("Kakao SDK unavailable"));
+      kakao.maps.load(() => resolve(kakao));
+    };
+    if (window.kakao) return ready();
+    const script = document.createElement("script");
+    script.src = SDK_URL;
+    script.async = true;
+    script.onload = ready;
+    script.onerror = () => reject(new Error("Kakao SDK failed to load"));
+    document.head.appendChild(script);
+  });
+  sdkPromise.catch(() => {
+    sdkPromise = undefined;
+  });
+  return sdkPromise;
+}
+
+/** 동일한 좌표에 여러 단지가 몰릴 때 말풍선이 완전히 가려지지 않도록 미세 분산합니다. */
+function spreadOverlappingCoords(apartments: Apartment[]): Map<string, { lat: number; lng: number }> {
+  const groups = new Map<string, Apartment[]>();
+  for (const apt of apartments) {
+    const key = `${apt.lat.toFixed(5)},${apt.lng.toFixed(5)}`;
+    const list = groups.get(key) ?? [];
+    list.push(apt);
+    groups.set(key, list);
+  }
+  const positions = new Map<string, { lat: number; lng: number }>();
+  for (const list of groups.values()) {
+    if (list.length === 1) {
+      const only = list[0]!;
+      positions.set(only.id, { lat: only.lat, lng: only.lng });
+      continue;
+    }
+    const radius = 0.00038;
+    list.forEach((apt, idx) => {
+      const angle = (2 * Math.PI * idx) / list.length;
+      positions.set(apt.id, {
+        lat: apt.lat + radius * Math.sin(angle),
+        lng: apt.lng + radius * Math.cos(angle) * 1.25,
+      });
+    });
+  }
+  return positions;
+}
+
+interface KakaoMapProps {
+  data: Dataset;
+  /** 필터에 맞아 지도에 보여 줄 아파트 */
+  shown: Apartment[];
+  selectedId: string | null;
+  visible: boolean;
+  onSelect: (id: string | null) => void;
+}
+
+export function KakaoMap({ data, shown, selectedId, visible, onSelect }: KakaoMapProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<KakaoMapInstance | null>(null);
+  const kakaoRef = useRef<KakaoNamespace | null>(null);
+  const bubblesRef = useRef(
+    new Map<string, { el: HTMLElement; overlay: KakaoOverlay; lat: number; lng: number }>(),
+  );
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [attempt, setAttempt] = useState(0);
+  // 카카오는 지금 열려 있는 주소로 등록 여부를 확인하므로, 실패 시 그 주소를 그대로 보여줍니다.
+  const [origin, setOrigin] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    setStatus("loading");
+    const bubbles = bubblesRef.current;
+
+    loadKakao()
+      .then((kakao) => {
+        const container = containerRef.current;
+        if (cancelled || !container) return;
+        const first = data.apartments[0];
+        const map = new kakao.maps.Map(container, {
+          center: new kakao.maps.LatLng(first?.lat ?? 37.5326, first?.lng ?? 127.0246),
+          level: 8,
+        });
+        const bounds = new kakao.maps.LatLngBounds();
+        const displayCoords = spreadOverlappingCoords(data.apartments);
+
+        for (const apt of data.apartments) {
+          const coords = displayCoords.get(apt.id) ?? { lat: apt.lat, lng: apt.lng };
+          const position = new kakao.maps.LatLng(coords.lat, coords.lng);
+          bounds.extend(position);
+          const el = createBubble(apt, bubblePrice(data, apt.id), () => onSelectRef.current(apt.id));
+          const overlay = new kakao.maps.CustomOverlay({
+            position,
+            content: el,
+            yAnchor: 1.18,
+            clickable: true,
+          });
+          overlay.setMap(map);
+          bubbles.set(apt.id, { el, overlay, lat: coords.lat, lng: coords.lng });
+        }
+
+        if (data.apartments.length > 0) map.setBounds(bounds, 120, 60, 120, 60);
+        kakao.maps.event.addListener(map, "click", () => onSelectRef.current(null));
+        kakaoRef.current = kakao;
+        mapRef.current = map;
+        setStatus("ready");
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setOrigin(window.location.origin);
+        setStatus("error");
+      });
+
+    return () => {
+      cancelled = true;
+      for (const { overlay } of bubbles.values()) overlay.setMap(null);
+      bubbles.clear();
+      mapRef.current = null;
+    };
+  }, [attempt, data]);
+
+  // 필터: 지도를 다시 만들지 않고 말풍선만 켜고 끕니다.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const ids = new Set(shown.map((a) => a.id));
+    for (const [id, { overlay }] of bubblesRef.current) overlay.setMap(ids.has(id) ? map : null);
+  }, [shown, status]);
+
+  // 선택된 말풍선 강조 + 지도 이동
+  useEffect(() => {
+    for (const [id, { el, overlay }] of bubblesRef.current) {
+      const selected = id === selectedId;
+      el.dataset["selected"] = String(selected);
+      overlay.setZIndex(selected ? 10 : 1);
+    }
+    const target = selectedId ? bubblesRef.current.get(selectedId) : undefined;
+    const kakao = kakaoRef.current;
+    if (target && kakao && mapRef.current) {
+      mapRef.current.panTo(new kakao.maps.LatLng(target.lat, target.lng));
+    }
+  }, [selectedId, status, data]);
+
+  // 탭 전환으로 다시 보일 때 지도 크기 재계산
+  useEffect(() => {
+    if (visible) mapRef.current?.relayout();
+  }, [visible]);
+
+  return (
+    <div className="relative h-full w-full bg-muted">
+      <div ref={containerRef} className="h-full w-full" aria-label="국회의원 보유 아파트 지도" />
+
+      {status === "loading" && (
+        <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
+          지도를 불러오는 중…
+        </div>
+      )}
+
+      {status === "error" && (
+        <div className="absolute inset-0 overflow-y-auto bg-muted px-4 py-6">
+          <div className="rounded-xl border bg-card p-4 shadow-sm">
+            <p className="text-sm font-semibold text-foreground">지도를 불러오지 못했습니다</p>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+              카카오 개발자 콘솔의 앱 &gt; 플랫폼 키 &gt; JavaScript 키 &gt; JavaScript SDK 도메인에 아래
+              주소를 그대로 등록한 뒤 다시 시도해 주세요.
+            </p>
+            <p
+              data-testid="kakao-origin"
+              className="mt-2 select-all break-all rounded-md bg-muted px-2 py-1.5 font-mono text-xs text-foreground"
+            >
+              {origin}
+            </p>
+            <button
+              type="button"
+              onClick={() => setAttempt((n) => n + 1)}
+              className="mt-3 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-strong"
+            >
+              다시 시도
+            </button>
+            <p className="mt-3 text-xs text-muted-foreground">
+              그동안은 아래 목록에서 아파트를 선택할 수 있습니다.
+            </p>
+          </div>
+          <ul className="mt-3 space-y-2">
+            {shown.map((apt) => (
+              <li key={apt.id}>
+                <button
+                  type="button"
+                  onClick={() => onSelect(apt.id)}
+                  className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl border bg-card p-3 text-left shadow-sm transition-colors hover:bg-accent"
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-semibold text-foreground">
+                      {apt.name}
+                    </span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {apt.address}
+                    </span>
+                  </span>
+                  <span className="shrink-0 rounded-md bg-primary px-2 py-1 text-sm font-bold text-primary-foreground">
+                    {bubblePrice(data, apt.id)}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function createBubble(apt: Apartment, priceText: string, onClick: () => void): HTMLElement {
+  const el = document.createElement("button");
+  el.type = "button";
+  el.className = "price-bubble";
+  el.setAttribute("aria-label", `${apt.name} ${priceText} 상세 보기`);
+
+  const name = document.createElement("span");
+  name.className = "price-bubble-name";
+  name.textContent = apt.name;
+
+  const price = document.createElement("span");
+  price.className = "price-bubble-price";
+  price.textContent = priceText;
+
+  el.append(name, price);
+  el.addEventListener("click", (event) => {
+    event.stopPropagation();
+    onClick();
+  });
+  return el;
+}

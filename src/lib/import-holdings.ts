@@ -1,0 +1,106 @@
+import type { Apartment } from "@/data/holdings";
+import { supabase } from "@/integrations/supabase/client";
+import type { ImportError, ImportRow } from "@/lib/csv-import";
+
+export function apartmentKey(name: string, address: string): string {
+  return `${name}${address}`;
+}
+
+export interface ImportPlan {
+  members: { name: string; party: string; terms: number[] }[];
+  apartments: { name: string; address: string; lat: number; lng: number }[];
+  rows: ImportRow[];
+  errors: ImportError[];
+}
+
+/**
+ * 저장할 의원·아파트 목록을 만듭니다. 좌표가 없는 아파트는 이미 저장된 좌표를 쓰고,
+ * 그것도 없으면 주소와 단지명으로 실제 아파트 위치를 찾습니다. 끝내 좌표가 없으면 그 줄은 오류로 돌려줍니다.
+ */
+export async function planImport(
+  rows: ImportRow[],
+  existing: Apartment[],
+  geocode: (address: string, apartmentName?: string) => Promise<{ lat: number; lng: number } | null>,
+  onProgress?: (done: number, total: number) => void,
+): Promise<ImportPlan> {
+  const known = new Map(existing.map((a) => [apartmentKey(a.name, a.address), a]));
+  const members = new Map<string, ImportPlan["members"][number]>();
+  const apartments = new Map<string, ImportPlan["apartments"][number]>();
+  const failed = new Set<string>();
+  const kept: ImportRow[] = [];
+  const errors: ImportError[] = [];
+
+  let done = 0;
+  for (const row of rows) {
+    onProgress?.(done++, rows.length);
+    const key = apartmentKey(row.apartmentName, row.address);
+    let coords: { lat: number; lng: number } | null =
+      row.lat !== null && row.lng !== null ? { lat: row.lat, lng: row.lng } : null;
+    if (!coords) coords = apartments.get(key) ?? known.get(key) ?? null;
+    if (!coords && !failed.has(key)) {
+      coords = await geocode(row.address, row.apartmentName).catch(() => null);
+      if (!coords) failed.add(key);
+    }
+    if (!coords) {
+      errors.push({
+        line: row.line,
+        message: `주소로 위치를 찾지 못했습니다 (${row.address}). 위도·경도 열을 채워 주세요`,
+      });
+      continue;
+    }
+    apartments.set(key, { name: row.apartmentName, address: row.address, lat: coords.lat, lng: coords.lng });
+    members.set(row.memberName, { name: row.memberName, party: row.party, terms: row.terms });
+    kept.push(row);
+  }
+
+  onProgress?.(rows.length, rows.length);
+  return { members: [...members.values()], apartments: [...apartments.values()], rows: kept, errors };
+}
+
+function chunks<T>(list: T[], size = 500): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  return out;
+}
+
+/** 계획을 저장합니다. 이미 있는 의원·아파트·내역은 새 값으로 수정됩니다. 권한은 데이터베이스가 확인합니다. */
+export async function saveImport(plan: ImportPlan): Promise<number> {
+  const memberIds = new Map<string, string>();
+  for (const part of chunks(plan.members)) {
+    const { data, error } = await supabase.from("members").upsert(part, { onConflict: "name" }).select("id, name");
+    if (error) throw new Error(error.message);
+    for (const m of data) memberIds.set(m.name, m.id);
+  }
+
+  const apartmentIds = new Map<string, string>();
+  for (const part of chunks(plan.apartments)) {
+    const { data, error } = await supabase
+      .from("apartments")
+      .upsert(part, { onConflict: "name,address" })
+      .select("id, name, address");
+    if (error) throw new Error(error.message);
+    for (const a of data) apartmentIds.set(apartmentKey(a.name, a.address), a.id);
+  }
+
+  const holdings = plan.rows.map((r) => {
+    const member_id = memberIds.get(r.memberName);
+    const apartment_id = apartmentIds.get(apartmentKey(r.apartmentName, r.address));
+    if (!member_id || !apartment_id) throw new Error(`${r.line}번째 줄을 저장하지 못했습니다.`);
+    return {
+      member_id,
+      apartment_id,
+      area: r.area,
+      ownership: r.ownership,
+      status: r.status,
+      price: r.price,
+      date: r.date,
+    };
+  });
+  for (const part of chunks(holdings)) {
+    const { error } = await supabase
+      .from("holdings")
+      .upsert(part, { onConflict: "member_id,apartment_id,date" });
+    if (error) throw new Error(error.message);
+  }
+  return holdings.length;
+}
