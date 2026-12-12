@@ -1,11 +1,30 @@
 import { Search } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Dataset } from "@/data/holdings";
-import { formatPrice, formatTerms, holdingsForMember, searchMembers } from "@/lib/holdings";
+import {
+  formatPrice,
+  formatPriceDiff,
+  formatPyeong,
+  formatTerms,
+  holdingsForMember,
+  holdingValuation,
+  searchMembers,
+} from "@/lib/holdings";
+import { ShareButton } from "@/components/ShareButton";
 import { StatusBadge } from "@/components/StatusBadge";
 
-export function MemberSearch({ data }: { data: Dataset }) {
-  const [query, setQuery] = useState("");
+interface MemberSearchProps {
+  data: Dataset;
+  initialQuery?: string;
+}
+
+export function MemberSearch({ data, initialQuery = "" }: MemberSearchProps) {
+  const [query, setQuery] = useState(initialQuery);
+
+  useEffect(() => {
+    if (initialQuery) setQuery(initialQuery);
+  }, [initialQuery]);
+
   const results = searchMembers(data, query);
 
   return (
@@ -18,7 +37,7 @@ export function MemberSearch({ data }: { data: Dataset }) {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="의원 이름을 입력하세요 (예: 김국회)"
+            placeholder="의원 이름을 입력하세요 (예: 이학영)"
             className="h-11 w-full rounded-xl border border-input bg-muted pl-9 pr-3 text-sm text-foreground outline-hidden placeholder:text-muted-foreground focus:border-primary focus:bg-background focus:ring-3 focus:ring-primary/20"
           />
         </label>
@@ -40,40 +59,67 @@ export function MemberSearch({ data }: { data: Dataset }) {
           const history = holdingsForMember(data, member.id);
           return (
             <article key={member.id} className="rounded-xl border bg-card p-4 shadow-sm">
-              <header className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <h2 className="text-base font-bold text-foreground">{member.name}</h2>
-                <span className="rounded bg-secondary px-1.5 py-0.5 text-xs font-medium text-secondary-foreground">
-                  {member.party}
-                </span>
-                <span className="text-xs text-muted-foreground">{formatTerms(member.terms)}</span>
+              <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <h2 className="text-base font-bold text-foreground">{member.name}</h2>
+                  <span className="rounded bg-secondary px-1.5 py-0.5 text-xs font-medium text-secondary-foreground">
+                    {member.party}
+                  </span>
+                  <span className="text-xs text-muted-foreground">{formatTerms(member.terms)}</span>
+                </div>
+                <ShareButton
+                  title={`${member.name} 의원 보유 아파트 | 정치인따라강남가자`}
+                  text={`${member.name} (${member.party}) 국회의원의 아파트 보유·매도 이력`}
+                  url={`/?tab=members&member=${encodeURIComponent(member.name)}`}
+                  label="링크 공유"
+                />
               </header>
 
               <ol className="mt-4 space-y-4 border-l-2 border-border pl-4">
-                {history.map((h) => (
-                  <li key={h.id} className="relative">
-                    <span
-                      aria-hidden
-                      className={`absolute -left-[23px] top-1 size-3 rounded-full border-2 border-card ${
-                        h.status === "보유" ? "bg-primary" : "bg-sold"
-                      }`}
-                    />
-                    <p className="text-xs text-muted-foreground">{h.date} 기준</p>
-                    <div className="mt-1 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-                      <h3 className="truncate text-sm font-bold text-foreground">
-                        {h.apartment.name}
-                      </h3>
-                      <StatusBadge status={h.status} />
-                    </div>
-                    <p className="truncate text-xs text-muted-foreground">{h.apartment.address}</p>
-                    <p className="mt-1.5 text-sm text-foreground">
-                      <span className="font-bold text-primary">{formatPrice(h.price)}</span>
-                      <span className="text-muted-foreground"> · </span>
-                      전용 {h.area}㎡
-                      <span className="text-muted-foreground"> · </span>
-                      {h.ownership}
-                    </p>
-                  </li>
-                ))}
+                {history.map((h) => {
+                  const val = holdingValuation(data, h);
+                  return (
+                    <li key={h.id} className="relative">
+                      <span
+                        aria-hidden
+                        className={`absolute -left-[23px] top-1 size-3 rounded-full border-2 border-card ${
+                          h.status === "보유" ? "bg-primary" : "bg-sold"
+                        }`}
+                      />
+                      <p className="text-xs text-muted-foreground">{h.date} 기준</p>
+                      <div className="mt-1 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+                        <h3 className="truncate text-sm font-bold text-foreground">
+                          {h.apartment.name}
+                        </h3>
+                        <StatusBadge status={h.status} />
+                      </div>
+                      <p className="truncate text-xs text-muted-foreground">{h.apartment.address}</p>
+                      <p className="mt-1.5 text-sm text-foreground">
+                        <span className="font-bold text-primary">{formatPrice(h.price)}</span>
+                        <span className="text-muted-foreground"> · </span>
+                        {formatPyeong(h.area)} ({h.area}㎡)
+                        <span className="text-muted-foreground"> · </span>
+                        {h.ownership}
+                      </p>
+                      {val.isRecentTrade && (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          최근 실거래 {formatPrice(val.currentEok)} · 시세차익{" "}
+                          <span
+                            className={`font-bold ${
+                              val.diffEok > 0.05
+                                ? "text-rose-600"
+                                : val.diffEok < -0.05
+                                  ? "text-blue-600"
+                                  : "text-foreground"
+                            }`}
+                          >
+                            {formatPriceDiff(val.diffEok)}
+                          </span>
+                        </p>
+                      )}
+                    </li>
+                  );
+                })}
               </ol>
             </article>
           );

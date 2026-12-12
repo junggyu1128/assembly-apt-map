@@ -1,4 +1,6 @@
 import { Link } from "@tanstack/react-router";
+import { ChevronDown } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import type { Dataset } from "@/data/holdings";
 import { partyList, type MapFilter } from "@/lib/holdings";
 
@@ -10,47 +12,165 @@ interface MapFilterChipsProps {
 }
 
 export function MapFilterChips({ data, filter, onChange }: MapFilterChipsProps) {
-  const chips: { label: string; search: { show?: "held" | "sold"; party?: string }; active: boolean }[] = [
-    { label: "전체", search: {}, active: filter.kind === "all" },
-    {
-      label: "보유중만 보기",
-      search: { show: "held" },
-      active: filter.kind === "status" && filter.status === "보유",
-    },
-    {
-      label: "매도완료만 보기",
-      search: { show: "sold" },
-      active: filter.kind === "status" && filter.status === "매도",
-    },
-    ...partyList(data).map((party) => ({
-      label: party,
-      search: { party },
-      active: filter.kind === "party" && filter.party === party,
-    })),
-  ];
+  const [openMenu, setOpenMenu] = useState<"status" | "party" | null>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const parties = partyList(data);
+
+  useEffect(() => {
+    if (!openMenu) return;
+    const onOutside = (e: MouseEvent) => {
+      if (navRef.current && !navRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    document.addEventListener("mousedown", onOutside);
+    return () => document.removeEventListener("mousedown", onOutside);
+  }, [openMenu]);
+
+  const isAll = filter.kind === "all";
+  const isStatus = filter.kind === "status";
+  const isParty = filter.kind === "party";
+
+  const statusLabel = isStatus
+    ? `보유여부: ${filter.status === "보유" ? "보유중" : "매도완료"}`
+    : "보유여부";
+  const partyLabel = isParty ? `정당: ${filter.party}` : "정당";
+
+  const chipBase =
+    "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer";
+  const activeStyle = "border-primary bg-primary text-primary-foreground";
+  const inactiveStyle = "border-border bg-background text-foreground hover:bg-accent";
 
   return (
     <nav
+      ref={navRef}
       aria-label="지도 필터"
-      className="flex shrink-0 gap-1.5 overflow-x-auto border-b bg-background px-3 py-2 [scrollbar-width:none]"
+      className="relative z-20 flex shrink-0 items-center gap-2 border-b bg-background px-3 py-2"
     >
-      {chips.map((chip) => (
-        <Link
-          key={chip.label}
-          to="/"
-          search={chip.search}
-          replace
-          onClick={onChange}
-          aria-current={chip.active ? "true" : undefined}
-          className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
-            chip.active
-              ? "border-primary bg-primary text-primary-foreground"
-              : "border-border bg-background text-foreground hover:bg-accent"
-          }`}
+      {/* 1. 전체 */}
+      <Link
+        to="/"
+        search={{}}
+        replace
+        onClick={() => {
+          setOpenMenu(null);
+          onChange();
+        }}
+        aria-current={isAll ? "true" : undefined}
+        className={`${chipBase} ${isAll ? activeStyle : inactiveStyle}`}
+      >
+        전체
+      </Link>
+
+      {/* 2. 보유여부 드롭다운 */}
+      <div className="relative">
+        <button
+          type="button"
+          aria-expanded={openMenu === "status"}
+          onClick={() => setOpenMenu((cur) => (cur === "status" ? null : "status"))}
+          className={`${chipBase} ${isStatus ? activeStyle : inactiveStyle}`}
         >
-          {chip.label}
-        </Link>
-      ))}
+          <span>{statusLabel}</span>
+          <ChevronDown
+            className={`size-3.5 transition-transform ${openMenu === "status" ? "rotate-180" : ""}`}
+          />
+        </button>
+
+        {openMenu === "status" && (
+          <div
+            role="menu"
+            className="absolute left-0 top-full mt-1.5 min-w-[132px] overflow-hidden rounded-xl border bg-popover p-1 shadow-lg"
+          >
+            <Link
+              to="/"
+              search={{ show: "held" }}
+              replace
+              role="menuitem"
+              onClick={() => {
+                setOpenMenu(null);
+                onChange();
+              }}
+              className={`flex items-center justify-between rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
+                isStatus && filter.status === "보유"
+                  ? "bg-primary/10 text-primary"
+                  : "text-foreground hover:bg-accent"
+              }`}
+            >
+              <span>보유중</span>
+              {isStatus && filter.status === "보유" && <span className="text-[10px]">●</span>}
+            </Link>
+            <Link
+              to="/"
+              search={{ show: "sold" }}
+              replace
+              role="menuitem"
+              onClick={() => {
+                setOpenMenu(null);
+                onChange();
+              }}
+              className={`flex items-center justify-between rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
+                isStatus && filter.status === "매도"
+                  ? "bg-primary/10 text-primary"
+                  : "text-foreground hover:bg-accent"
+              }`}
+            >
+              <span>매도완료</span>
+              {isStatus && filter.status === "매도" && <span className="text-[10px]">●</span>}
+            </Link>
+          </div>
+        )}
+      </div>
+
+      {/* 3. 정당 드롭다운 */}
+      <div className="relative">
+        <button
+          type="button"
+          aria-expanded={openMenu === "party"}
+          onClick={() => setOpenMenu((cur) => (cur === "party" ? null : "party"))}
+          className={`${chipBase} ${isParty ? activeStyle : inactiveStyle}`}
+        >
+          <span>{partyLabel}</span>
+          <ChevronDown
+            className={`size-3.5 transition-transform ${openMenu === "party" ? "rotate-180" : ""}`}
+          />
+        </button>
+
+        {openMenu === "party" && (
+          <div
+            role="menu"
+            className="absolute left-0 top-full mt-1.5 max-h-64 min-w-[152px] overflow-y-auto rounded-xl border bg-popover p-1 shadow-lg"
+          >
+            {parties.length === 0 ? (
+              <p className="px-3 py-2 text-xs text-muted-foreground">등록된 정당이 없습니다</p>
+            ) : (
+              parties.map((party) => {
+                const selected = isParty && filter.party === party;
+                return (
+                  <Link
+                    key={party}
+                    to="/"
+                    search={{ party }}
+                    replace
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      onChange();
+                    }}
+                    className={`flex items-center justify-between rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
+                      selected
+                        ? "bg-primary/10 text-primary"
+                        : "text-foreground hover:bg-accent"
+                    }`}
+                  >
+                    <span>{party}</span>
+                    {selected && <span className="text-[10px]">●</span>}
+                  </Link>
+                );
+              })
+            )}
+          </div>
+        )}
+      </div>
     </nav>
   );
 }
