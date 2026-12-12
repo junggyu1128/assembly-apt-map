@@ -200,6 +200,19 @@
   transform: translateX(-50%) rotate(45deg);
 }
 
+.price-bubble[data-sold="true"] {
+  background: oklch(0.84 0.01 260);
+  color: oklch(0.32 0.02 260);
+  box-shadow: 0 3px 10px -2px color-mix(in oklab, var(--foreground) 22%, transparent);
+}
+
+.price-bubble[data-sold="true"]:hover,
+.price-bubble[data-sold="true"][data-selected="true"] {
+  background: oklch(0.72 0.015 260);
+  color: oklch(0.2 0.02 260);
+  transform: scale(1.08);
+}
+
 .price-bubble:hover,
 .price-bubble[data-selected="true"] {
   background: var(--primary-strong);

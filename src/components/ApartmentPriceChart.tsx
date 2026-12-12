@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   CartesianGrid,
   ComposedChart,
@@ -28,7 +28,7 @@ interface ChartPoint {
   tradeArea?: number;
   memberLabel?: string;
   memberPrice?: number;
-  memberStatus?: "보유" | "매도";
+  memberStatus?: "보유" | "매도" | "퇴직 시 보유";
 }
 
 function toTimestamp(dateStr: string): number {
@@ -46,7 +46,18 @@ function formatShortMonth(ts: number): string {
 
 export function ApartmentPriceChart({ apartment, holdings }: ApartmentPriceChartProps) {
   const runFetch = useServerFn(fetchApartmentTradeHistory);
-  const [selectedArea, setSelectedArea] = useState<number | "all">("all");
+
+  // 의원이 보유/매도한 전용면적 목록 (전체 평형 버튼 없이 개별 평형 기준으로 표시)
+  const memberAreas = useMemo(() => {
+    const unique = [...new Set(holdings.map((h) => Math.round(h.area)))].sort((a, b) => a - b);
+    return unique;
+  }, [holdings]);
+
+  const [selectedArea, setSelectedArea] = useState<number | null>(() => memberAreas[0] ?? null);
+
+  useEffect(() => {
+    setSelectedArea(memberAreas[0] ?? null);
+  }, [apartment.id, memberAreas]);
 
   const { data, isPending } = useQuery({
     queryKey: ["apt-trade-history", apartment.id, apartment.name, apartment.address],
@@ -62,23 +73,16 @@ export function ApartmentPriceChart({ apartment, holdings }: ApartmentPriceChart
 
   const allTrades = data?.trades ?? [];
 
-  // 의원이 보유/매도한 전용면적 목록 (필터 칩 제공)
-  const memberAreas = useMemo(() => {
-    const unique = [...new Set(holdings.map((h) => Math.round(h.area)))].sort((a, b) => a - b);
-    return unique;
-  }, [holdings]);
-
   const filteredTrades = useMemo(() => {
-    if (selectedArea === "all") return allTrades;
+    if (selectedArea === null) return allTrades;
     return allTrades.filter((t) => Math.abs(Math.round(t.area) - selectedArea) <= 8);
   }, [allTrades, selectedArea]);
 
   const filteredHoldings = useMemo(() => {
-    if (selectedArea === "all") return holdings;
+    if (selectedArea === null) return holdings;
     return holdings.filter((h) => Math.abs(Math.round(h.area) - selectedArea) <= 8);
   }, [holdings, selectedArea]);
 
-  // 실거래가 시계열과 의원 신고 내역 포인트를 시간축(ts)으로 병합합니다.
   const { chartData, memberMarkers, domainMin, domainMax } = useMemo(() => {
     const points: ChartPoint[] = [];
 
@@ -100,7 +104,7 @@ export function ApartmentPriceChart({ apartment, holdings }: ApartmentPriceChart
       date: string;
       price: number;
       memberName: string;
-      status: "보유" | "매도";
+      status: "보유" | "매도" | "퇴직 시 보유";
     }[] = [];
 
     for (const h of filteredHoldings) {
@@ -150,17 +154,6 @@ export function ApartmentPriceChart({ apartment, holdings }: ApartmentPriceChart
 
         {memberAreas.length > 1 && (
           <div className="flex flex-wrap gap-1">
-            <button
-              type="button"
-              onClick={() => setSelectedArea("all")}
-              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                selectedArea === "all"
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-secondary text-secondary-foreground"
-              }`}
-            >
-              전체 평형
-            </button>
             {memberAreas.map((sqm) => (
               <button
                 key={sqm}

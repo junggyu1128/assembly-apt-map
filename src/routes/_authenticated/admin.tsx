@@ -588,11 +588,71 @@ function CurrentData() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: datasetQuery.queryKey }),
   });
 
+  const removeAll = useMutation({
+    mutationFn: async () => {
+      // 보유·매도 내역, 아파트, 의원 테이블을 순서대로 전체 삭제합니다.
+      const { error: hErr } = await supabase
+        .from("holdings")
+        .delete()
+        .neq("id", "00000000-0000-0000-0000-000000000000");
+      if (hErr) throw new Error(hErr.message);
+
+      const { error: aErr } = await supabase
+        .from("apartments")
+        .delete()
+        .neq("id", "00000000-0000-0000-0000-000000000000");
+      if (aErr) throw new Error(aErr.message);
+
+      const { error: mErr } = await supabase
+        .from("members")
+        .delete()
+        .neq("id", "00000000-0000-0000-0000-000000000000");
+      if (mErr) throw new Error(mErr.message);
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: datasetQuery.queryKey }),
+  });
+
+  const handleDeleteAll = () => {
+    if (rows.length === 0) return;
+    const ok = window.confirm(
+      `저장된 내역 ${rows.length}건과 연결된 의원·아파트 데이터를 모두 삭제할까요?\n삭제된 데이터는 복구할 수 없습니다.`,
+    );
+    if (!ok) return;
+    const typed = window.prompt('전체 삭제를 진행하려면 "전체삭제"를 입력해 주세요.');
+    if (typed?.trim() !== "전체삭제") {
+      if (typed !== null) window.alert('입력 문구가 일치하지 않아 취소되었습니다.');
+      return;
+    }
+    removeAll.mutate();
+  };
+
   return (
     <section className="rounded-xl border bg-card p-5 shadow-sm">
-      <h2 className="text-base font-bold text-foreground">저장된 내역 {data ? `${rows.length}건` : ""}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-bold text-foreground">저장된 내역 {data ? `${rows.length}건` : ""}</h2>
+        {rows.length > 0 && (
+          <button
+            type="button"
+            disabled={removeAll.isPending || remove.isPending}
+            onClick={handleDeleteAll}
+            className="inline-flex items-center gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs font-semibold text-destructive transition-colors hover:bg-destructive hover:text-destructive-foreground disabled:opacity-50"
+          >
+            <Trash2 className="size-3.5" />
+            {removeAll.isPending ? "전체 삭제 중…" : "전체 삭제"}
+          </button>
+        )}
+      </div>
       {isPending && <p className="mt-2 text-sm text-muted-foreground">불러오는 중…</p>}
-      {remove.isError && <p className="mt-2 text-sm text-destructive">삭제하지 못했습니다.</p>}
+      {(remove.isError || removeAll.isError) && (
+        <p className="mt-2 text-sm text-destructive">
+          {removeAll.error?.message || remove.error?.message || "삭제하지 못했습니다."}
+        </p>
+      )}
+      {removeAll.isSuccess && (
+        <p role="status" className="mt-2 text-sm font-semibold text-foreground">
+          저장된 모든 내역을 삭제했습니다.
+        </p>
+      )}
       {data && rows.length === 0 && (
         <p className="mt-2 text-sm text-muted-foreground">아직 저장된 내역이 없습니다.</p>
       )}
