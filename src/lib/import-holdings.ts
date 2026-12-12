@@ -1,9 +1,9 @@
-import type { Apartment } from "@/data/holdings";
+import type { Apartment, Member } from "@/data/holdings";
 import { supabase } from "@/integrations/supabase/client";
 import type { ImportError, ImportRow } from "@/lib/csv-import";
 
 export function apartmentKey(name: string, address: string): string {
-  return `${name}${address}`;
+  return `${name} ${address}`;
 }
 
 export interface ImportPlan {
@@ -14,16 +14,19 @@ export interface ImportPlan {
 }
 
 /**
- * 저장할 의원·아파트 목록을 만듭니다. 좌표가 없는 아파트는 이미 저장된 좌표를 쓰고,
- * 그것도 없으면 주소와 단지명으로 실제 아파트 위치를 찾습니다. 끝내 좌표가 없으면 그 줄은 오류로 돌려줍니다.
+ * 저장할 의원·아파트 목록을 만듭니다.
+ * - 좌표가 없는 아파트는 이미 저장된 좌표를 쓰고, 없으면 카카오 장소/주소 검색으로 찾습니다.
+ * - 정당(party)이 비어 있으면 기존 DB에 저장된 정당과 역대 대수(terms)를 유지·병합합니다.
  */
 export async function planImport(
   rows: ImportRow[],
-  existing: Apartment[],
+  existingApartments: Apartment[],
   geocode: (address: string, apartmentName?: string) => Promise<{ lat: number; lng: number } | null>,
   onProgress?: (done: number, total: number) => void,
+  existingMembers: Member[] = [],
 ): Promise<ImportPlan> {
-  const known = new Map(existing.map((a) => [apartmentKey(a.name, a.address), a]));
+  const known = new Map(existingApartments.map((a) => [apartmentKey(a.name, a.address), a]));
+  const knownMembers = new Map(existingMembers.map((m) => [m.name, m]));
   const members = new Map<string, ImportPlan["members"][number]>();
   const apartments = new Map<string, ImportPlan["apartments"][number]>();
   const failed = new Set<string>();
@@ -49,7 +52,16 @@ export async function planImport(
       continue;
     }
     apartments.set(key, { name: row.apartmentName, address: row.address, lat: coords.lat, lng: coords.lng });
-    members.set(row.memberName, { name: row.memberName, party: row.party, terms: row.terms });
+
+    const prevMember = knownMembers.get(row.memberName);
+    const mergedParty = row.party.trim() || prevMember?.party || "";
+    const mergedTerms = [...new Set([...(prevMember?.terms ?? []), ...row.terms])].sort((a, b) => a - b);
+
+    members.set(row.memberName, {
+      name: row.memberName,
+      party: mergedParty,
+      terms: mergedTerms,
+    });
     kept.push(row);
   }
 

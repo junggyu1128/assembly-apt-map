@@ -377,8 +377,12 @@ function CsvUpload() {
   const save = useMutation({
     mutationFn: async () => {
       if (!parsed) return { saved: 0, errors: [] };
-      const plan = await planImport(parsed.rows, data?.apartments ?? [], geocodeAddress, (d, total) =>
-        setGeo({ done: d, total }),
+      const plan = await planImport(
+        parsed.rows,
+        data?.apartments ?? [],
+        geocodeAddress,
+        (d, total) => setGeo({ done: d, total }),
+        data?.members ?? [],
       );
       setGeo(null);
       const saved = plan.rows.length > 0 ? await saveImport(plan) : 0;
