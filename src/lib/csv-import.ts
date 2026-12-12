@@ -203,8 +203,11 @@ export function parseImportTable(cells: string[][]): ImportParseResult {
     const area = parseNumber(get("전용면적"));
     if (area === null || area <= 0) problems.push("전용면적은 숫자로 적어 주세요 (예: 84.9)");
 
-    const status = get("상태");
-    if (status !== "보유" && status !== "매도") problems.push("상태는 보유 또는 매도만 가능합니다");
+    const rawStatus = get("상태");
+    const status = rawStatus === "퇴직시보유" ? "퇴직 시 보유" : rawStatus;
+    if (status !== "보유" && status !== "매도" && status !== "퇴직 시 보유") {
+      problems.push("상태는 보유, 매도, 퇴직 시 보유만 가능합니다");
+    }
 
     const price = parsePrice(get("신고가액"));
     if (price === null) problems.push("신고가액은 억 단위로 적어 주세요 (예: 24 또는 18.5억)");

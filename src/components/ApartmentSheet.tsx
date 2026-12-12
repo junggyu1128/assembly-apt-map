@@ -8,7 +8,10 @@ import {
   formatTerms,
   holdingsForApartment,
   holdingValuation,
+  isCurrentMember,
+  latestAssemblyTerm,
   recentTradesForApartment,
+  type HoldingDetail,
 } from "@/lib/holdings";
 import { ApartmentPriceChart } from "@/components/ApartmentPriceChart";
 import { ShareButton } from "@/components/ShareButton";
@@ -24,7 +27,79 @@ export function ApartmentSheet({ data, apartmentId, onClose }: ApartmentSheetPro
   const apartment = data.apartments.find((a) => a.id === apartmentId);
   const list = apartment ? holdingsForApartment(data, apartment.id) : [];
   const recent = apartment ? recentTradesForApartment(data, apartment.id) : [];
+  const currentTerm = latestAssemblyTerm(data);
   const open = apartment !== undefined;
+
+  const currentHoldings = list.filter((h) => isCurrentMember(h.member, currentTerm));
+  const formerHoldings = list.filter((h) => !isCurrentMember(h.member, currentTerm));
+
+  const renderHoldingCard = (h: HoldingDetail) => {
+    const val = holdingValuation(data, h);
+    const gainPositive = val.diffEok > 0.05;
+    const gainNegative = val.diffEok < -0.05;
+    const isRetiredHeld = h.status === "퇴직 시 보유";
+
+    return (
+      <li key={h.id} className="rounded-xl border bg-background p-4">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="text-base font-bold text-foreground">{h.member.name}</span>
+            <span className="rounded bg-secondary px-1.5 py-0.5 text-xs font-medium text-secondary-foreground">
+              {h.member.party}
+            </span>
+            <span className="text-xs text-muted-foreground">{formatTerms(h.member.terms)}</span>
+          </div>
+          <StatusBadge status={h.status} date={h.date} />
+        </div>
+
+        {/* 현재 기준 추정 시세차익 배너 */}
+        <div className="mt-3 flex items-center justify-between rounded-lg bg-muted/70 px-3 py-2 text-xs">
+          <span className="text-muted-foreground">
+            {h.status === "보유"
+              ? "현재 시세 대비 추정 차익"
+              : isRetiredHeld
+                ? "퇴직 당시 신고가 대비 현 시세"
+                : "매도가 대비 현재 시세 차이"}
+          </span>
+          {val.isRecentTrade ? (
+            <span
+              className={`font-extrabold ${
+                gainPositive
+                  ? "text-rose-600"
+                  : gainNegative
+                    ? "text-blue-600"
+                    : "text-foreground"
+              }`}
+            >
+              {formatPriceDiff(val.diffEok)} (현 시세 {formatPrice(val.currentEok)})
+            </span>
+          ) : (
+            <span className="font-medium text-muted-foreground">
+              최근 실거래가 없음 (신고가 {formatPrice(h.price)})
+            </span>
+          )}
+        </div>
+
+        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+          <Field
+            label={isRetiredHeld ? "신고가액 (퇴직 시점)" : `신고가액 (${h.status})`}
+            value={formatPrice(h.price)}
+            strong
+          />
+          <Field label="평형 · 전용면적" value={`${formatPyeong(h.area)} (${h.area}㎡)`} />
+          <Field label="소유형태" value={h.ownership} />
+          <Field label="기준일" value={h.date} />
+        </dl>
+
+        {isRetiredHeld && (
+          <p className="mt-2.5 text-[11px] leading-relaxed text-muted-foreground">
+            * 의원 임기 종료({h.date.slice(0, 7)}) 시점 마지막 재산공개 기준이며, 퇴직 이후 매매 여부는
+            반영되지 않습니다.
+          </p>
+        )}
+      </li>
+    );
+  };
 
   return (
     <section
@@ -87,67 +162,31 @@ export function ApartmentSheet({ data, apartmentId, onClose }: ApartmentSheetPro
             )}
           </section>
 
-          {/* 전체기간 실거래가 추이 및 국회의원 매수/매도 금액 비교 차트 */}
+          {/* 실거래가 추이 및 국회의원 매수/매도 금액 비교 차트 */}
           <ApartmentPriceChart apartment={apartment} holdings={list} />
 
-          <h3 className="mt-5 text-sm font-bold text-foreground">국회의원 신고 내역 · 시세차익</h3>
-          <ul className="mt-2 space-y-3">
-            {list.map((h) => {
-              const val = holdingValuation(data, h);
-              const gainPositive = val.diffEok > 0.05;
-              const gainNegative = val.diffEok < -0.05;
-              return (
-                <li key={h.id} className="rounded-xl border bg-background p-4">
-                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="text-base font-bold text-foreground">{h.member.name}</span>
-                      <span className="rounded bg-secondary px-1.5 py-0.5 text-xs font-medium text-secondary-foreground">
-                        {h.member.party}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {formatTerms(h.member.terms)}
-                      </span>
-                    </div>
-                    <StatusBadge status={h.status} />
-                  </div>
+          {/* 현직(22대) 국회의원 신고 내역 */}
+          {currentHoldings.length > 0 && (
+            <>
+              <h3 className="mt-5 text-sm font-bold text-foreground">
+                현직({currentTerm}대) 국회의원 신고 내역
+              </h3>
+              <ul className="mt-2 space-y-3">{currentHoldings.map(renderHoldingCard)}</ul>
+            </>
+          )}
 
-                  {/* 현재 기준 추정 시세차익 배너 */}
-                  <div className="mt-3 flex items-center justify-between rounded-lg bg-muted/70 px-3 py-2 text-xs">
-                    <span className="text-muted-foreground">
-                      {h.status === "보유" ? "현재 시세 대비 추정 차익" : "매도가 대비 현재 시세 차이"}
-                    </span>
-                    {val.isRecentTrade ? (
-                      <span
-                        className={`font-extrabold ${
-                          gainPositive
-                            ? "text-rose-600"
-                            : gainNegative
-                              ? "text-blue-600"
-                              : "text-foreground"
-                        }`}
-                      >
-                        {formatPriceDiff(val.diffEok)} (현 시세 {formatPrice(val.currentEok)})
-                      </span>
-                    ) : (
-                      <span className="font-medium text-muted-foreground">
-                        최근 실거래가 없음 (신고가 {formatPrice(h.price)})
-                      </span>
-                    )}
-                  </div>
-
-                  <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-                    <Field label={`신고가액 (${h.status})`} value={formatPrice(h.price)} strong />
-                    <Field
-                      label="평형 · 전용면적"
-                      value={`${formatPyeong(h.area)} (${h.area}㎡)`}
-                    />
-                    <Field label="소유형태" value={h.ownership} />
-                    <Field label="기준일" value={h.date} />
-                  </dl>
-                </li>
-              );
-            })}
-          </ul>
+          {/* 과거 이 아파트를 보유했던 전직 의원 내역 */}
+          {formerHoldings.length > 0 && (
+            <>
+              <h3 className="mt-5 text-sm font-bold text-foreground">
+                과거 보유했던 전직 의원 이력
+              </h3>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                임기 종료 시점 마지막 재산공개 기준이며 퇴직 후 변동은 반영되지 않습니다.
+              </p>
+              <ul className="mt-2 space-y-3">{formerHoldings.map(renderHoldingCard)}</ul>
+            </>
+          )}
         </div>
       )}
     </section>

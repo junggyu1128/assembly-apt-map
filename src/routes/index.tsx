@@ -17,8 +17,10 @@ const DESCRIPTION = "국회의원이 보유·매도한 아파트를 지도와 �
 
 interface HomeSearch {
   tab?: "members" | "stats";
-  /** 지도 필터: 보유중만 / 매도완료만 */
-  show?: "held" | "sold";
+  /** 기준 범위: 기본값은 현직(최신 대수), 'all'이면 역대 전체 포함 */
+  scope?: "all";
+  /** 지도 필터: 보유중만 / 매도완료만 / 퇴직 시 보유 */
+  show?: "held" | "sold" | "retired";
   /** 지도 필터: 정당 */
   party?: string;
   /** 공유 링크로 바로 열 아파트 ID */
@@ -30,13 +32,15 @@ interface HomeSearch {
 export const Route = createFileRoute("/")({
   validateSearch: (search: Record<string, unknown>): HomeSearch => {
     const show = search["show"];
+    const scope = search["scope"];
     const party = search["party"];
     const tab = search["tab"];
     const apt = search["apt"];
     const member = search["member"];
     return {
       ...(tab === "members" || tab === "stats" ? { tab } : {}),
-      ...(show === "held" || show === "sold" ? { show } : {}),
+      ...(scope === "all" ? { scope } : {}),
+      ...(show === "held" || show === "sold" || show === "retired" ? { show } : {}),
       ...(typeof party === "string" && party !== "" ? { party } : {}),
       ...(typeof apt === "string" && apt !== "" ? { apt } : {}),
       ...(typeof member === "string" && member !== "" ? { member } : {}),
@@ -56,7 +60,7 @@ export const Route = createFileRoute("/")({
 });
 
 function Index() {
-  const { tab, show, party, apt, member } = Route.useSearch();
+  const { tab, scope, show, party, apt, member } = Route.useSearch();
   const navigate = useNavigate();
   const activeTab = tab === "members" || tab === "stats" ? tab : "map";
   const isMap = activeTab === "map";
@@ -64,17 +68,15 @@ function Index() {
   const [selectedId, setSelectedId] = useState<string | null>(apt ?? null);
   const { data: rawData, isError, refetch } = useQuery(datasetQuery);
 
-  // 같은 동 내 표기만 다른 동일 단지("동남타운" / "동남타운아파트")를 하나로 통합
+  // 동일 단지 통합 + 전직 의원 미매도 최종 이력('퇴직 시 보유') 자동 정규화
   const data = useMemo(() => (rawData ? normalizeDataset(rawData) : undefined), [rawData]);
 
-  // 공유 URL(?apt=...)로 들어왔을 때 해당 아파트를 자동으로 선택
   useEffect(() => {
     if (!apt || !data) return;
     const exists = data.apartments.some((a) => a.id === apt);
     if (exists) {
       setSelectedId(apt);
     } else {
-      // 병합된 이전 ID로 접근한 경우 원 데이터에서 매칭되는 아파트를 찾습니다.
       const orig = rawData?.apartments.find((a) => a.id === apt);
       if (orig) {
         const matched = data.apartments.find(
@@ -86,12 +88,22 @@ function Index() {
   }, [apt, data, rawData]);
 
   const filter = useMemo<MapFilter>(() => {
-    if (show) return { kind: "status", status: show === "held" ? "보유" : "매도" };
+    if (show) {
+      const status =
+        show === "held" ? "보유" : show === "sold" ? "매도" : ("퇴직 시 보유" as const);
+      return { kind: "status", status };
+    }
     if (party) return { kind: "party", party };
-    return { kind: "all" };
-  }, [show, party]);
+    if (scope === "all") return { kind: "all" };
+    return { kind: "current" };
+  }, [scope, show, party]);
+
   const shown = useMemo(() => (data ? filterApartments(data, filter) : []), [data, filter]);
-  const filterSearch = { ...(show ? { show } : {}), ...(!show && party ? { party } : {}) };
+  const filterSearch = {
+    ...(scope ? { scope } : {}),
+    ...(show ? { show } : {}),
+    ...(!show && party ? { party } : {}),
+  };
 
   const tabClass = (active: boolean) =>
     `flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-semibold transition-colors ${
@@ -146,7 +158,7 @@ function Index() {
                   data={data}
                   onSelectApartment={(aptId) => {
                     setSelectedId(aptId);
-                    void navigate({ to: "/", search: {} });
+                    void navigate({ to: "/", search: { scope: "all" } });
                   }}
                   onSelectMember={(memberName) => {
                     void navigate({ to: "/", search: { tab: "members", member: memberName } });
