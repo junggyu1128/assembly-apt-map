@@ -169,10 +169,16 @@ export function normalizeDataset(data: Dataset): Dataset {
   const currentTerm = latestAssemblyTerm(data);
   const memberMap = new Map(data.members.map((m) => [m.id, m]));
 
-  const mappedHoldings = data.holdings.map((h) => ({
-    ...h,
-    apartmentId: idRedirect.get(h.apartmentId) ?? h.apartmentId,
-  }));
+  const mappedHoldings = data.holdings.map((h) => {
+    // 원본 재산신고에서 소수점이 누락된 면적(예: 134870 -> 134.87㎡) 자동 보정
+    let fixedArea = h.area;
+    while (fixedArea > 1000) fixedArea = Number((fixedArea / 1000).toFixed(2));
+    return {
+      ...h,
+      area: fixedArea,
+      apartmentId: idRedirect.get(h.apartmentId) ?? h.apartmentId,
+    };
+  });
 
   // 동일 의원 + 동일 아파트에 대해 가장 최근 기준일 1건만 채택합니다.
   const latestByMemberApt = new Map<string, Holding>();
@@ -264,15 +270,16 @@ export interface RecentTrade {
 }
 
 export function recentTradesForApartment(data: Dataset, apartmentId: string): RecentTrade[] {
-  const byArea = new Map<number, RecentTrade>();
+  const byPyeong = new Map<string, RecentTrade>();
   for (const h of data.holdings) {
     if (h.apartmentId !== apartmentId || h.recentPrice === null || h.recentDealDate === null) continue;
-    const prev = byArea.get(h.area);
+    const pyKey = formatPyeong(h.area) || String(Math.round(h.area));
+    const prev = byPyeong.get(pyKey);
     if (!prev || h.recentDealDate > prev.date) {
-      byArea.set(h.area, { area: h.area, price: h.recentPrice, date: h.recentDealDate });
+      byPyeong.set(pyKey, { area: h.area, price: h.recentPrice, date: h.recentDealDate });
     }
   }
-  return [...byArea.values()].sort((a, b) => b.date.localeCompare(a.date) || a.area - b.area);
+  return [...byPyeong.values()].sort((a, b) => a.area - b.area);
 }
 
 /**

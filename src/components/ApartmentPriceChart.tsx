@@ -46,17 +46,6 @@ function formatShortYearMonth(ts: number): string {
 export function ApartmentPriceChart({ apartment, holdings }: ApartmentPriceChartProps) {
   const runFetch = useServerFn(fetchApartmentTradeHistory);
 
-  const memberAreas = useMemo(() => {
-    const unique = [...new Set(holdings.map((h) => Math.round(h.area)))].sort((a, b) => a - b);
-    return unique;
-  }, [holdings]);
-
-  const [selectedArea, setSelectedArea] = useState<number | null>(() => memberAreas[0] ?? null);
-
-  useEffect(() => {
-    setSelectedArea(memberAreas[0] ?? null);
-  }, [apartment.id, memberAreas]);
-
   const { data, isPending } = useQuery({
     queryKey: ["apt-trade-history-20y", apartment.id, apartment.name, apartment.address],
     queryFn: () =>
@@ -71,15 +60,58 @@ export function ApartmentPriceChart({ apartment, holdings }: ApartmentPriceChart
 
   const allTrades = data?.trades ?? [];
 
-  const filteredTrades = useMemo(() => {
-    if (selectedArea === null) return allTrades;
-    return allTrades.filter((t) => Math.abs(Math.round(t.area) - selectedArea) <= 8);
+  // 의원이 보유한 평형 목록 (중복 평형 제거, 오름차순)
+  const memberAreas = useMemo(() => {
+    const byPy = new Map<string, number>();
+    for (const h of holdings) {
+      if (!Number.isFinite(h.area) || h.area <= 0) continue;
+      const py = formatPyeong(h.area);
+      if (!byPy.has(py)) byPy.set(py, Math.round(h.area));
+    }
+    return [...byPy.values()].sort((a, b) => a - b);
+  }, [holdings]);
+
+  const [selectedArea, setSelectedArea] = useState<number | null>(() => memberAreas[0] ?? null);
+
+  // 데이터가 로드되었을 때, 선택한 평형에 실거래가가 0건이고 다른 평형에는 실거래가가 있다면 실거래가가 있는 평형을 자동 선택
+  useEffect(() => {
+    if (memberAreas.length === 0) {
+      setSelectedArea(null);
+      return;
+    }
+    const first = memberAreas[0]!;
+    if (allTrades.length > 0) {
+      const hasForFirst = allTrades.some((t) => Math.abs(Math.round(t.area) - first) <= 10);
+      if (!hasForFirst) {
+        const withTrades = memberAreas.find((sqm) =>
+          allTrades.some((t) => Math.abs(Math.round(t.area) - sqm) <= 10),
+        );
+        if (withTrades !== undefined) {
+          setSelectedArea(withTrades);
+          return;
+        }
+      }
+    }
+    setSelectedArea(first);
+  }, [apartment.id, memberAreas, allTrades]);
+
+  // 선택한 평형(±10㎡)의 실거래가. 만약 해당 평형에 거래가 전혀 없지만 단지 전체 거래가 존재하면 단지 전체 거래로 폴백해 추이를 보여줍니다.
+  const { filteredTrades, isFallbackAllTrades } = useMemo(() => {
+    if (selectedArea === null) return { filteredTrades: allTrades, isFallbackAllTrades: false };
+    const matched = allTrades.filter((t) => Math.abs(Math.round(t.area) - selectedArea) <= 10);
+    if (matched.length > 0) {
+      return { filteredTrades: matched, isFallbackAllTrades: false };
+    }
+    if (allTrades.length > 0) {
+      return { filteredTrades: allTrades, isFallbackAllTrades: true };
+    }
+    return { filteredTrades: [], isFallbackAllTrades: false };
   }, [allTrades, selectedArea]);
 
   const filteredHoldings = useMemo(() => {
-    if (selectedArea === null) return holdings;
-    return holdings.filter((h) => Math.abs(Math.round(h.area) - selectedArea) <= 8);
-  }, [holdings, selectedArea]);
+    if (selectedArea === null || isFallbackAllTrades) return holdings;
+    return holdings.filter((h) => Math.abs(Math.round(h.area) - selectedArea) <= 10);
+  }, [holdings, selectedArea, isFallbackAllTrades]);
 
   const { chartData, memberMarkers, domainMin, domainMax, yMin, yMax } = useMemo(() => {
     const points: ChartPoint[] = [];
@@ -134,7 +166,6 @@ export function ApartmentPriceChart({ apartment, holdings }: ApartmentPriceChart
     const minTs = allTs.length > 0 ? Math.min(...allTs) - 1000 * 60 * 60 * 24 * 60 : 0;
     const maxTs = allTs.length > 0 ? Math.max(...allTs) + 1000 * 60 * 60 * 24 * 60 : 0;
 
-    // 낮은 신고가액도 Y축 범위 안에 반드시 포함되도록 최소·최대 여백 계산
     const rawMin = allPrices.length > 0 ? Math.min(...allPrices) : 0;
     const rawMax = allPrices.length > 0 ? Math.max(...allPrices) : 10;
     const pad = Math.max((rawMax - rawMin) * 0.15, 0.5);
@@ -168,7 +199,7 @@ export function ApartmentPriceChart({ apartment, holdings }: ApartmentPriceChart
                 key={sqm}
                 type="button"
                 onClick={() => setSelectedArea(sqm)}
-                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold cursor-pointer ${
                   selectedArea === sqm
                     ? "bg-primary text-primary-foreground"
                     : "bg-secondary text-secondary-foreground"
@@ -232,7 +263,7 @@ export function ApartmentPriceChart({ apartment, holdings }: ApartmentPriceChart
                       {pt.tradePrice !== undefined && (
                         <p className="mt-0.5 text-primary">
                           실거래: <span className="font-bold">{formatPrice(pt.tradePrice)}</span>
-                          {pt.tradeArea ? ` (전용 ${pt.tradeArea}㎡)` : ""}
+                          {pt.tradeArea ? ` (${formatPyeong(pt.tradeArea)} · ${pt.tradeArea}㎡)` : ""}
                         </p>
                       )}
                       {pt.memberPrice !== undefined && (
@@ -276,9 +307,14 @@ export function ApartmentPriceChart({ apartment, holdings }: ApartmentPriceChart
         </div>
       )}
 
+      {!isPending && isFallbackAllTrades && (
+        <p className="mt-1.5 text-[11px] text-muted-foreground">
+          * 해당 평형의 직접 거래 내역이 없어 단지 전체 평형 실거래가 추이를 표시합니다.
+        </p>
+      )}
       {!isPending && filteredTrades.length === 0 && (
         <p className="mt-1.5 text-[11px] text-muted-foreground">
-          * 실거래 신고 내역이 없어 의원 신고가 기준으로 표시됩니다.
+          * 국토부 실거래가 매칭 내역이 없어 의원 신고가 기준으로 표시됩니다.
         </p>
       )}
     </section>

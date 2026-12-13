@@ -44,7 +44,7 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
     if (!serviceKey) return { ...step, error: "국토교통부 인증키가 저장되어 있지 않습니다." };
 
     // 1. 아파트를 시·군·구 코드별로 묶습니다.
-    const districts = new Map<string, { id: string; name: string }[]>();
+    const districts = new Map<string, { id: string; name: string; address: string }[]>();
     for (let from = 0; ; from += PAGE) {
       const { data: rows, error } = await supabase
         .from("apartments")
@@ -61,7 +61,7 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
           continue;
         }
         const list = districts.get(code) ?? [];
-        list.push({ id: a.id, name: a.name });
+        list.push({ id: a.id, name: a.name, address: a.address });
         districts.set(code, list);
       }
       if (rows.length < PAGE) break;
@@ -100,10 +100,12 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
     const allApts = targetCodes.flatMap((c) => districts.get(c) ?? []);
     const aptToCode = new Map<string, string>();
     const aptNames = new Map<string, string>();
+    const aptAddresses = new Map<string, string>();
     for (const c of targetCodes) {
       for (const a of districts.get(c) ?? []) {
         aptToCode.set(a.id, c);
         aptNames.set(a.id, a.name);
+        aptAddresses.set(a.id, a.address);
       }
     }
 
@@ -150,7 +152,12 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
       if (!matched) {
         const code = aptToCode.get(h.apartment_id) ?? "";
         const trades = tradesByCode.get(code) ?? [];
-        const trade = pickRecentTrade(trades, aptNames.get(h.apartment_id) ?? "", Number(h.area));
+        const trade = pickRecentTrade(
+          trades,
+          aptNames.get(h.apartment_id) ?? "",
+          Number(h.area),
+          aptAddresses.get(h.apartment_id),
+        );
         matched = { price: trade?.price ?? null, date: trade?.date ?? null };
         matchCache.set(cacheKey, matched);
       }

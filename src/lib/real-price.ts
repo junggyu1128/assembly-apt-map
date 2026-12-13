@@ -2,6 +2,8 @@
 
 export interface Trade {
   name: string;
+  /** 법정동명 (예: "압구정동", "서현동") */
+  dong?: string;
   /** 전용면적(㎡) */
   area: number;
   /** 거래금액 (만원) */
@@ -27,7 +29,6 @@ const SIDO_PREFIX: [RegExp, string][] = [
   [/^제주/, "50"],
   [/^강원/, "51"],
   [/^(전북|전라북)/, "52"],
-  // 2026-07 통합: 광주·전남은 같은 코드 묶음을 씁니다.
   [/^(광주|전남|전라남)/, "12"],
 ];
 
@@ -42,7 +43,6 @@ export function lawdCode(address: string, table: Record<string, string>): string
   const first = tokens[1];
   const second = tokens[2];
   if (!first) return null;
-  // "성남시 분당구"처럼 시 아래 구가 있으면 구 코드를 먼저 찾습니다.
   if (second && /[구군]$/.test(second)) {
     const withGu = table[`${prefix} ${first} ${second}`];
     if (withGu) return withGu;
@@ -50,7 +50,17 @@ export function lawdCode(address: string, table: Record<string, string>): string
   return table[`${prefix} ${first}`] ?? null;
 }
 
-/** 이번 달을 포함한 최근 N개월 (한국 시간 기준), 최신순. 예: ["202612", "202611", "202610"] */
+/** 주소에서 법정동/읍/면/리 추출 (예: "서울특별시 강남구 압구정동" -> "압구정동") */
+export function extractDongFromAddress(address: string): string | null {
+  const tokens = address.trim().split(/\s+/);
+  for (let i = tokens.length - 1; i >= 1; i--) {
+    const t = tokens[i] ?? "";
+    if (/(?:동[0-9]*가?|읍|면|리)$/u.test(t)) return t;
+  }
+  return null;
+}
+
+/** 이번 달을 포함한 최근 N개월 (한국 시간 기준), 최신순 */
 export function recentMonths(now: Date, count = 3): string[] {
   const kst = new Date(now.getTime() + 9 * 60 * 60 * 1000);
   const out: string[] = [];
@@ -78,7 +88,7 @@ function tag(xml: string, name: string): string {
 
 export class TradeApiError extends Error {}
 
-/** XML 응답 -> 거래 목록. 해제(취소)된 거래는 뺍니다. 오류 응답이면 TradeApiError를 던집니다. */
+/** XML 응답 -> 거래 목록. 해제(취소)된 거래는 뺍니다. */
 export function parseTrades(xml: string): { trades: Trade[]; totalCount: number } {
   const code = tag(xml, "resultCode");
   if (!/^0+$/.test(code)) {
@@ -95,8 +105,15 @@ export function parseTrades(xml: string): { trades: Trade[]; totalCount: number 
     const mo = tag(item, "dealMonth");
     const d = tag(item, "dealDay");
     const name = tag(item, "aptNm");
+    const dong = tag(item, "umdNm");
     if (!name || !Number.isFinite(price) || price <= 0 || !Number.isFinite(area) || !y || !mo || !d) continue;
-    trades.push({ name, area, price, date: `${y}-${mo.padStart(2, "0")}-${d.padStart(2, "0")}` });
+    trades.push({
+      name,
+      ...(dong ? { dong } : {}),
+      area,
+      price,
+      date: `${y}-${mo.padStart(2, "0")}-${d.padStart(2, "0")}`,
+    });
   }
   return { trades, totalCount: Number(tag(xml, "totalCount")) || trades.length };
 }
@@ -139,22 +156,47 @@ export function nameSimilarity(a: string, b: string): number {
   return ((2 * hit) / (bx.length + by.length)) * 0.69;
 }
 
-/** 이 값보다 이름이 덜 닮은 거래는 다른 단지로 봅니다. */
 const MIN_NAME_SIMILARITY = 0.5;
 
 /**
- * 아파트명이 가장 비슷한 단지의 거래 중 전용면적이 가장 가까운 것들을 고르고,
- * 그중 가장 최근 거래를 돌려줍니다. 맞는 단지가 없으면 null.
+ * 주소의 법정동과 단지명으로 해당 단지의 모든 거래 내역을 정확히 필터링합니다.
+ * - 같은 시·군·구 안에 동명이인 단지("한양아파트"가 압구정동·논현동·삼성동에 각각 존재)가 있을 때
+ *   주소의 법정동(umdNm)과 일치하는 거래를 우선 선택합니다.
  */
-export function pickRecentTrade(trades: Trade[], name: string, area: number): Trade | null {
-  const scored = trades
+export function filterComplexTrades(trades: Trade[], name: string, address?: string): Trade[] {
+  const targetDong = address ? extractDongFromAddress(address) : null;
+  let pool = trades;
+
+  if (targetDong) {
+    const sameDong = trades.filter((t) => !t.dong || t.dong.replace(/\s+/g, "") === targetDong.replace(/\s+/g, ""));
+    if (sameDong.length > 0) {
+      pool = sameDong;
+    }
+  }
+
+  const scored = pool
     .map((t) => ({ t, score: nameSimilarity(name, t.name) }))
     .filter((s) => s.score >= MIN_NAME_SIMILARITY);
-  if (scored.length === 0) return null;
+
+  if (scored.length === 0) return [];
   const best = Math.max(...scored.map((s) => s.score));
-  const sameComplex = scored.filter((s) => s.score >= best - 0.05).map((s) => s.t);
+  return scored.filter((s) => s.score >= best - 0.12).map((s) => s.t);
+}
+
+/**
+ * 아파트명이 가장 비슷한 단지의 거래 중 전용면적이 가장 가까운 것들을 고르고,
+ * 그중 가장 최근 거래를 돌려줍니다.
+ * - 다른 평형의 실거래가가 잘못 매칭되지 않도록 전용면적 차이가 ±15㎡ 이내인 거래만 허용합니다.
+ */
+export function pickRecentTrade(trades: Trade[], name: string, area: number, address?: string): Trade | null {
+  const sameComplex = filterComplexTrades(trades, name, address);
+  if (sameComplex.length === 0) return null;
+
   const closest = Math.min(...sameComplex.map((t) => Math.abs(t.area - area)));
-  const sameSize = sameComplex.filter((t) => Math.abs(t.area - area) <= closest + 0.5);
+  // 해당 평형(±15㎡ 이내)의 실거래가만 인정해 30평대에 60평대 가격이 매칭되는 왜곡을 막습니다.
+  if (closest > 15) return null;
+
+  const sameSize = sameComplex.filter((t) => Math.abs(t.area - area) <= closest + 1.0);
   sameSize.sort((a, b) => b.date.localeCompare(a.date));
   return sameSize[0] ?? null;
 }
