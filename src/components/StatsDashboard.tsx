@@ -34,23 +34,18 @@ export function StatsDashboard({
   return (
     <div className="h-full space-y-4 overflow-y-auto bg-muted p-4">
       {/* 1. 전체 요약 KPI 카드 */}
-      <section aria-label="전체 요약 통계" className="grid grid-cols-3 gap-2">
-        <div className="rounded-xl border bg-card p-3 shadow-sm">
-          <p className="text-[11px] font-medium text-muted-foreground">보유 아파트</p>
-          <p className="mt-1 text-lg font-extrabold text-primary">{stats.totalActiveHoldings}채</p>
+      <section aria-label="전체 요약 통계" className="grid grid-cols-2 gap-2.5">
+        <div className="rounded-xl border bg-card p-3.5 shadow-sm">
+          <p className="text-[11px] font-medium text-muted-foreground">현직 보유 아파트</p>
+          <p className="mt-1 text-xl font-extrabold text-primary">{stats.totalActiveHoldings}채</p>
           <p className="mt-0.5 text-[10px] text-muted-foreground">
             의원 {stats.totalOwnersCount}명 보유
           </p>
         </div>
-        <div className="rounded-xl border bg-card p-3 shadow-sm">
+        <div className="rounded-xl border bg-card p-3.5 shadow-sm">
           <p className="text-[11px] font-medium text-muted-foreground">다주택 의원</p>
-          <p className="mt-1 text-lg font-extrabold text-foreground">{stats.multiOwnersCount}명</p>
+          <p className="mt-1 text-xl font-extrabold text-foreground">{stats.multiOwnersCount}명</p>
           <p className="mt-0.5 text-[10px] text-muted-foreground">2채 이상 보유 가구</p>
-        </div>
-        <div className="rounded-xl border bg-card p-3 shadow-sm">
-          <p className="text-[11px] font-medium text-muted-foreground">매도 신고</p>
-          <p className="mt-1 text-lg font-extrabold text-sold">{stats.totalSoldHoldings}건</p>
-          <p className="mt-0.5 text-[10px] text-muted-foreground">기준일 매도 완료</p>
         </div>
       </section>
 

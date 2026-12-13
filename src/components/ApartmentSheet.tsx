@@ -55,11 +55,7 @@ export function ApartmentSheet({ data, apartmentId, onClose }: ApartmentSheetPro
         {/* 현재 기준 추정 시세차익 배너 */}
         <div className="mt-3 flex items-center justify-between rounded-lg bg-muted/70 px-3 py-2 text-xs">
           <span className="text-muted-foreground">
-            {h.status === "보유"
-              ? "현재 시세 대비 추정 차익"
-              : isRetiredHeld
-                ? "퇴직 당시 신고가 대비 현 시세"
-                : "매도가 대비 현재 시세 차이"}
+            {isRetiredHeld ? "퇴직 당시 신고가 대비 현 시세" : "현재 시세 대비 추정 차익"}
           </span>
           {val.isRecentTrade ? (
             <span
@@ -82,7 +78,7 @@ export function ApartmentSheet({ data, apartmentId, onClose }: ApartmentSheetPro
 
         <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
           <Field
-            label={isRetiredHeld ? "신고가액 (퇴직 시점)" : `신고가액 (${h.status})`}
+            label={isRetiredHeld ? "신고가액 (퇴직 시점)" : "신고가액 (보유)"}
             value={formatPrice(h.price)}
             strong
           />
@@ -162,14 +158,14 @@ export function ApartmentSheet({ data, apartmentId, onClose }: ApartmentSheetPro
             )}
           </section>
 
-          {/* 실거래가 추이 및 국회의원 매수/매도 금액 비교 차트 */}
+          {/* 최근 20년 실거래가 추이 및 국회의원 보유 신고가 비교 차트 */}
           <ApartmentPriceChart apartment={apartment} holdings={list} />
 
           {/* 현직(22대) 국회의원 신고 내역 */}
           {currentHoldings.length > 0 && (
             <>
               <h3 className="mt-5 text-sm font-bold text-foreground">
-                현직({currentTerm}대) 국회의원 신고 내역
+                현직({currentTerm}대) 국회의원 보유 내역
               </h3>
               <ul className="mt-2 space-y-3">{currentHoldings.map(renderHoldingCard)}</ul>
             </>

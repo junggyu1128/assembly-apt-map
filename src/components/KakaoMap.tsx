@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Apartment, Dataset } from "@/data/holdings";
-import { bubblePrice, isApartmentSoldOut } from "@/lib/holdings";
+import { bubblePrice } from "@/lib/holdings";
 
 // 카카오 JavaScript 키는 공개용(publishable) 키라 코드에 둡니다.
 const KAKAO_JS_KEY = "cc3a79ad2588a0170606561b35bdd664";
@@ -265,7 +265,7 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect }: KakaoMa
           const coords = displayCoords.get(apt.id) ?? { lat: apt.lat, lng: apt.lng };
           const position = new kakao.maps.LatLng(coords.lat, coords.lng);
           bounds.extend(position);
-          const el = createBubble(apt, bubblePrice(data, apt.id), isApartmentSoldOut(data, apt.id), () => onSelectRef.current(apt.id));
+          const el = createBubble(apt, bubblePrice(data, apt.id), () => onSelectRef.current(apt.id));
           const overlay = new kakao.maps.CustomOverlay({
             position,
             content: el,
@@ -387,14 +387,11 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect }: KakaoMa
   );
 }
 
-function createBubble(apt: Apartment, priceText: string, soldOut: boolean, onClick: () => void): HTMLElement {
+function createBubble(apt: Apartment, priceText: string, onClick: () => void): HTMLElement {
   const el = document.createElement("button");
   el.type = "button";
   el.className = "price-bubble";
-  if (soldOut) {
-    el.dataset["sold"] = "true";
-  }
-  el.setAttribute("aria-label", `${apt.name} ${priceText}${soldOut ? " (매도완료)" : ""} 상세 보기`);
+  el.setAttribute("aria-label", `${apt.name} ${priceText} 상세 보기`);
 
   const name = document.createElement("span");
   name.className = "price-bubble-name";

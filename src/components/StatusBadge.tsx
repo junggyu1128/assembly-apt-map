@@ -14,9 +14,7 @@ export function StatusBadge({ status, date }: StatusBadgeProps) {
   const styleClass =
     status === "보유"
       ? "bg-primary/10 text-primary"
-      : status === "퇴직 시 보유"
-        ? "bg-amber-500/15 text-amber-800 dark:text-amber-300"
-        : "bg-sold/10 text-sold";
+      : "bg-amber-500/15 text-amber-800 dark:text-amber-300";
 
   return (
     <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${styleClass}`}>

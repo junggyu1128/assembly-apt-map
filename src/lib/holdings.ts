@@ -60,7 +60,7 @@ function newestFirst(a: Holding, b: Holding): number {
   return b.date.localeCompare(a.date);
 }
 
-/** 단지명 끝의 '건물', '건 물', '아파트' 등 불필요한 접미어 제거 */
+/** 단지명 끝의 '건물', '건 물' 등 불필요한 접미어 제거 */
 export function cleanApartmentDisplayName(name: string): string {
   return name
     .replace(/\s*건\s*물\s*$/u, "")
@@ -70,16 +70,12 @@ export function cleanApartmentDisplayName(name: string): string {
 
 /**
  * 같은 주소(법정동/읍/면) 안에서 이름 표기만 미세하게 다른 동일 단지를 하나로 묶기 위한 정규화 키입니다.
- * 예: "극동늘푸른아파트" == "극동늘푸른아파트 건 물"
- *     "매주리 성환이편한세상" == "매주리 성환이편한세상건물"
- *     "동남타운아파트" == "동남타운"
  */
 export function normalizeComplexKey(name: string, address: string): string {
   const dong = address.trim().split(/\s+/).pop() ?? "";
   const dongStem = dong.replace(/(?:동[0-9]*가?|읍|면|리)$/u, "");
   let clean = cleanApartmentDisplayName(name)
     .replace(/\([^)]*\)/g, "")
-    // 단지명 앞에 붙은 리/동 이름(예: '매주리 성환이편한세상') 제거
     .replace(/^[가-힣]{1,5}(?:동[0-9]*가?|리)\s+/u, "")
     .replace(/아파트$/u, "")
     .replace(/[\s\-·.,]/g, "")
@@ -123,7 +119,6 @@ export function mergeSameApartments(apartments: Apartment[]): MergedApartment[] 
       if (found) {
         found.ids.push(apt.id);
         const curCleanLen = cleanApartmentDisplayName(found.canonical.name).length;
-        // '건물'이 붙지 않은 깔끔한 이름을 우선 대표 이름으로 선택
         const hadGarbage = /건\s*물/.test(found.canonical.name);
         const newHasGarbage = /건\s*물/.test(apt.name);
         if ((hadGarbage && !newHasGarbage) || (!newHasGarbage && cleanedName.length > curCleanLen)) {
@@ -149,19 +144,19 @@ export function mergeSameApartments(apartments: Apartment[]): MergedApartment[] 
   return merged;
 }
 
-/**
- * 1) 동일 단지 통합 (극동늘푸른아파트 / 극동늘푸른아파트 건 물 등)
- * 2) 동일 의원 + 동일 아파트가 연도별로 여러 번 신고된 경우 가장 최근 기준일 데이터만 유지 (중복 카운팅 방지)
- * 3) 전직 의원의 미매도 최종 이력('보유' -> '퇴직 시 보유') 자동 보정
- */
 const PARTY_22_FALLBACK: Record<string, string> = {"강대식": "국민의힘", "강민국": "국민의힘", "강선영": "국민의힘", "강승규": "국민의힘", "고동진": "국민의힘", "곽규택": "국민의힘", "구자근": "국민의힘", "권영진": "국민의힘", "김건": "국민의힘", "김기현": "국민의힘", "김도읍": "국민의힘", "김미애": "국민의힘", "김민전": "국민의힘", "김상훈": "국민의힘", "김석기": "국민의힘", "김선교": "국민의힘", "김성원": "국민의힘", "김승수": "국민의힘", "김예지": "국민의힘", "김용태": "국민의힘", "김위상": "국민의힘", "김재섭": "국민의힘", "김정재": "국민의힘", "김종양": "국민의힘", "김태호": "국민의힘", "김형동": "국민의힘", "김희정": "국민의힘", "나경원": "국민의힘", "박대출": "국민의힘", "박덕흠": "국민의힘", "박상웅": "국민의힘", "박성민": "국민의힘", "박성훈": "국민의힘", "박정하": "국민의힘", "박충권": "국민의힘", "박형수": "국민의힘", "배준영": "국민의힘", "백종헌": "국민의힘", "서명옥": "국민의힘", "서범수": "국민의힘", "서일준": "국민의힘", "서지영": "국민의힘", "성일종": "국민의힘", "송석준": "국민의힘", "송언석": "국민의힘", "신동욱": "국민의힘", "신성범": "국민의힘", "안상훈": "국민의힘", "안철수": "국민의힘", "엄태영": "국민의힘", "유상범": "국민의힘", "유영하": "국민의힘", "유용원": "국민의힘", "윤상현": "국민의힘", "윤영석": "국민의힘", "윤재옥": "국민의힘", "이달희": "국민의힘", "이만희": "국민의힘", "이양수": "국민의힘", "이인선": "국민의힘", "이종배": "국민의힘", "이종욱": "국민의힘", "이철규": "국민의힘", "이헌승": "국민의힘", "임이자": "국민의힘", "임종득": "국민의힘", "장동혁": "국민의힘", "정동만": "국민의힘", "정성국": "국민의힘", "정점식": "국민의힘", "조경태": "국민의힘", "조배숙": "국민의힘", "조승환": "국민의힘", "조은희": "국민의힘", "조정훈": "국민의힘", "조지연": "국민의힘", "주호영": "국민의힘", "진종오": "국민의힘", "최수진": "국민의힘", "최은석": "국민의힘", "최형두": "국민의힘", "추경호": "국민의힘", "한기호": "국민의힘", "한지아": "국민의힘", "김재원": "조국혁신당", "백선희": "조국혁신당", "황운하": "조국혁신당", "이준석": "개혁신당", "윤종오": "진보당", "전종덕": "진보당", "정혜경": "진보당", "용혜인": "기본소득당", "한창민": "사회민주당", "우원식": "무소속", "최혁진": "무소속", "이춘석": "무소속", "강선우": "무소속", "강득구": "더불어민주당", "강준현": "더불어민주당", "곽상언": "더불어민주당", "권칠승": "더불어민주당", "권향엽": "더불어민주당", "김교흥": "더불어민주당", "김기표": "더불어민주당", "김남희": "더불어민주당", "김문수": "더불어민주당", "김병기": "더불어민주당", "김병주": "더불어민주당", "김성회": "더불어민주당", "김승원": "더불어민주당", "김영배": "더불어민주당", "김영호": "더불어민주당", "김영환": "더불어민주당", "김용민": "더불어민주당", "김원이": "더불어민주당", "김윤": "더불어민주당", "김정호": "더불어민주당", "김주영": "더불어민주당", "김준혁": "더불어민주당", "김태년": "더불어민주당", "김태선": "더불어민주당", "김한규": "더불어민주당", "김현": "더불어민주당", "김현정": "더불어민주당", "노종면": "더불어민주당", "문금주": "더불어민주당", "문대림": "더불어민주당", "문정복": "더불어민주당", "문진석": "더불어민주당", "민병덕": "더불어민주당", "민홍철": "더불어민주당", "박균택": "더불어민주당", "박민규": "더불어민주당", "박범계": "더불어민주당", "박성준": "더불어민주당", "박수현": "더불어민주당", "박용갑": "더불어민주당", "박정현": "더불어민주당", "박주민": "더불어민주당", "박지원": "더불어민주당", "박지혜": "더불어민주당", "박찬대": "더불어민주당", "박해철": "더불어민주당", "박홍근": "더불어민주당", "박홍배": "더불어민주당", "백승아": "더불어민주당", "복기왕": "더불어민주당", "서미화": "더불어민주당", "서삼석": "더불어민주당", "서영교": "더불어민주당", "서영석": "더불어민주당", "소병훈": "더불어민주당", "손명수": "더불어민주당", "송기헌": "더불어민주당", "송옥주": "더불어민주당", "송재봉": "더불어민주당", "안도걸": "더불어민주당", "안태준": "더불어민주당", "안호영": "더불어민주당", "양문석": "더불어민주당", "양부남": "더불어민주당", "어기구": "더불어민주당", "염태영": "더불어민주당", "오기형": "더불어민주당", "위성곤": "더불어민주당", "유동수": "더불어민주당", "윤건영": "더불어민주당", "윤종군": "더불어민주당", "윤후덕": "더불어민주당", "이개호": "더불어민주당", "이건태": "더불어민주당", "이광희": "더불어민주당", "이성윤": "더불어민주당", "이소영": "더불어민주당", "이언주": "더불어민주당", "이연희": "더불어민주당", "이용선": "더불어민주당", "이원택": "더불어민주당", "이인영": "더불어민주당", "이재강": "더불어민주당", "이재관": "더불어민주당", "이재정": "더불어민주당", "이정문": "더불어민주당", "이정헌": "더불어민주당", "이학영": "더불어민주당", "이해식": "더불어민주당", "이훈기": "더불어민주당", "임미애": "더불어민주당", "임호선": "더불어민주당", "장종태": "더불어민주당", "장철민": "더불어민주당", "전재수": "더불어민주당", "전진숙": "더불어민주당", "전현희": "더불어민주당", "정을호": "더불어민주당", "정일영": "더불어민주당", "정준호": "더불어민주당", "정진욱": "더불어민주당", "정청래": "더불어민주당", "정태호": "더불어민주당", "조계원": "더불어민주당", "조승래": "더불어민주당", "조인철": "더불어민주당", "조정식": "더불어민주당", "주철현": "더불어민주당", "진성준": "더불어민주당", "천준호": "더불어민주당", "최기상": "더불어민주당", "최민희": "더불어민주당", "추미애": "더불어민주당", "한준호": "더불어민주당", "허성무": "더불어민주당", "허종식": "더불어민주당", "홍기원": "더불어민주당", "황명선": "더불어민주당", "황정아": "더불어민주당"};
-
 function resolveMemberParty(member: Member): string {
   const p = member.party?.trim();
   if (p) return p;
   return PARTY_22_FALLBACK[member.name] ?? "";
 }
 
+/**
+ * 1) 동일 단지 통합
+ * 2) 동일 의원 + 동일 아파트 연도별 중복 내역 중 가장 최근 기준일 1건만 유지
+ * 3) 매도 완료('매도')된 내역은 전부 제외 (보유 및 퇴직 시 보유만 유지)
+ * 4) 전직 의원의 미매도 최종 이력('보유' -> '퇴직 시 보유') 자동 보정
+ */
 export function normalizeDataset(data: Dataset): Dataset {
   const mergedApts = mergeSameApartments(data.apartments);
   const idRedirect = new Map<string, string>();
@@ -179,36 +174,48 @@ export function normalizeDataset(data: Dataset): Dataset {
     apartmentId: idRedirect.get(h.apartmentId) ?? h.apartmentId,
   }));
 
-  // 동일 의원 + 동일 아파트에 대해 연도별로 중복 누적된 내역 중 가장 최근 기준일 1건만 채택합니다.
+  // 동일 의원 + 동일 아파트에 대해 가장 최근 기준일 1건만 채택합니다.
   const latestByMemberApt = new Map<string, Holding>();
   for (const h of mappedHoldings) {
     const key = `${h.memberId} ${h.apartmentId}`;
     const prev = latestByMemberApt.get(key);
     if (!prev || h.date > prev.date) {
       latestByMemberApt.set(key, h);
-    } else if (h.date === prev.date && h.status === "매도" && prev.status !== "매도") {
+    } else if (h.date === prev.date && (h.status as string) === "매도" && (prev.status as string) !== "매도") {
       latestByMemberApt.set(key, h);
     }
   }
 
-  const deduplicatedHoldings = [...latestByMemberApt.values()].map((h) => {
+  // 최종 상태가 '매도'인 자산은 서비스 취지에 따라 전부 제외합니다.
+  const activeOnlyHoldings: Holding[] = [];
+  for (const h of latestByMemberApt.values()) {
+    if ((h.status as string) === "매도") continue;
     const member = memberMap.get(h.memberId);
-    if (!member || isCurrentMember(member, currentTerm)) return h;
-    if (h.status === "보유") {
-      return { ...h, status: "퇴직 시 보유" as HoldingStatus };
+    if (!member || isCurrentMember(member, currentTerm)) {
+      activeOnlyHoldings.push({ ...h, status: "보유" });
+    } else {
+      activeOnlyHoldings.push({ ...h, status: "퇴직 시 보유" });
     }
-    return h;
-  });
+  }
 
-  const resolvedMembers = data.members.map((m) => ({
-    ...m,
-    party: resolveMemberParty(m),
-  }));
+  const validAptIds = new Set(activeOnlyHoldings.map((h) => h.apartmentId));
+  const validMemberIds = new Set(activeOnlyHoldings.map((h) => h.memberId));
+
+  const resolvedMembers = data.members
+    .filter((m) => validMemberIds.has(m.id))
+    .map((m) => ({
+      ...m,
+      party: resolveMemberParty(m),
+    }));
+
+  const resolvedApartments = mergedApts
+    .filter((a) => validAptIds.has(a.id))
+    .map(({ mergedIds: _omit, ...apt }) => apt);
 
   return {
-    apartments: mergedApts.map(({ mergedIds: _omit, ...apt }) => apt),
+    apartments: resolvedApartments,
     members: resolvedMembers,
-    holdings: deduplicatedHoldings,
+    holdings: activeOnlyHoldings,
   };
 }
 
@@ -224,12 +231,12 @@ function details(data: Dataset, list: Holding[]): HoldingDetail[] {
   return out;
 }
 
-/** 전체 보유/매도 내역 (최신순) */
+/** 전체 보유 내역 (최신순) */
 export function allHoldings(data: Dataset): HoldingDetail[] {
   return details(data, data.holdings);
 }
 
-/** 해당 아파트의 보유/매도 내역 (최신순) */
+/** 해당 아파트의 보유 내역 (최신순) */
 export function holdingsForApartment(data: Dataset, apartmentId: string): HoldingDetail[] {
   return details(
     data,
@@ -237,7 +244,7 @@ export function holdingsForApartment(data: Dataset, apartmentId: string): Holdin
   );
 }
 
-/** 해당 의원의 보유/매도 이력 (최신순) */
+/** 해당 의원의 보유 이력 (최신순) */
 export function holdingsForMember(data: Dataset, memberId: string): HoldingDetail[] {
   return details(
     data,
@@ -269,7 +276,7 @@ export function recentTradesForApartment(data: Dataset, apartmentId: string): Re
 }
 
 /**
- * 말풍선에 표시할 가격 & 평수 ('신고' 문구 제외):
+ * 말풍선에 표시할 가격 & 평수:
  * - 최근 실거래가가 있으면: "39.5억 · 33평"
  * - 최근 실거래가가 없으면: "24억 · 33평"
  */
@@ -283,16 +290,6 @@ export function bubblePrice(data: Dataset, apartmentId: string): string {
   if (!latest) return "-";
   const py = formatPyeong(latest.area);
   return py ? `${formatPrice(latest.price)} · ${py}` : formatPrice(latest.price);
-}
-
-/**
- * 해당 아파트가 매수 후 매도 완료되어 실질적으로 보유 중인 의원이 없는 단지인지 판별합니다.
- * - true면 말풍선을 연한 회색으로 표시합니다.
- */
-export function isApartmentSoldOut(data: Dataset, apartmentId: string): boolean {
-  const list = data.holdings.filter((h) => h.apartmentId === apartmentId);
-  if (list.length === 0) return false;
-  return list.every((h) => h.status === "매도");
 }
 
 export function holdingValuation(
@@ -338,12 +335,17 @@ export function searchMembers(data: Dataset, query: string): Member[] {
   return data.members.filter((m) => m.name.includes(q));
 }
 
-export type MapFilter =
-  | { kind: "current" }
-  | { kind: "all" }
-  | { kind: "status"; status: HoldingStatus }
-  | { kind: "party"; party: string }
-  | { kind: "term"; term: number };
+/**
+ * 지도 복합 필터 (각 항목을 독립적으로 선택/해제 가능):
+ * - scope: "current" (현직 22대 기본) | "all" (역대 전체 포함)
+ * - status: undefined (미선택) | "보유" | "퇴직 시 보유"
+ * - party: undefined (미선택) | 정당명
+ */
+export interface MapFilterState {
+  scope: "current" | "all";
+  status?: HoldingStatus;
+  party?: string;
+}
 
 /** 등록된 정당 목록 (가나다순) */
 export function partyList(data: Dataset): string[] {
@@ -352,33 +354,30 @@ export function partyList(data: Dataset): string[] {
   );
 }
 
-/** 필터에 맞는 아파트만 돌려줍니다. */
-export function filterApartments(data: Dataset, filter: MapFilter): Apartment[] {
-  if (filter.kind === "all") return data.apartments;
+/** 복합 필터 조건을 모두 만족하는 아파트만 돌려줍니다. */
+export function filterApartments(data: Dataset, filter: MapFilterState): Apartment[] {
+  const curTerm = latestAssemblyTerm(data);
+  const membersMap = new Map(data.members.map((m) => [m.id, m]));
   const keep = new Set<string>();
 
-  if (filter.kind === "current") {
-    const curTerm = latestAssemblyTerm(data);
-    const currentMemberIds = new Set(
-      data.members.filter((m) => isCurrentMember(m, curTerm)).map((m) => m.id),
-    );
-    for (const h of data.holdings) {
-      if (currentMemberIds.has(h.memberId)) keep.add(h.apartmentId);
+  for (const h of data.holdings) {
+    const member = membersMap.get(h.memberId);
+    if (!member) continue;
+
+    // 1. 보유여부 필터가 선택된 경우
+    if (filter.status) {
+      if (h.status !== filter.status) continue;
+    } else if (filter.scope === "current") {
+      // 별도 보유여부 필터가 없고 '현직(22대)' 범위인 경우 현직 의원만 표시
+      if (!isCurrentMember(member, curTerm)) continue;
     }
-  } else if (filter.kind === "term") {
-    const termMemberIds = new Set(
-      data.members.filter((m) => m.terms.includes(filter.term)).map((m) => m.id),
-    );
-    for (const h of data.holdings) {
-      if (termMemberIds.has(h.memberId)) keep.add(h.apartmentId);
+
+    // 2. 정당 필터가 선택된 경우
+    if (filter.party) {
+      if (member.party !== filter.party) continue;
     }
-  } else if (filter.kind === "party") {
-    const members = new Set(data.members.filter((m) => m.party === filter.party).map((m) => m.id));
-    for (const h of data.holdings) if (members.has(h.memberId)) keep.add(h.apartmentId);
-  } else {
-    for (const h of data.holdings) {
-      if (h.status === filter.status) keep.add(h.apartmentId);
-    }
+
+    keep.add(h.apartmentId);
   }
 
   return data.apartments.filter((a) => keep.has(a.id));
@@ -387,7 +386,6 @@ export function filterApartments(data: Dataset, filter: MapFilter): Apartment[] 
 export interface MemberRankItem {
   member: Member;
   activeCount: number;
-  soldCount: number;
   totalDeclaredEok: number;
   totalEstimatedEok: number;
   totalGainEok: number;
@@ -437,7 +435,6 @@ export function computeDashboardStats(data: Dataset) {
     const member = membersMap.get(memberId)!;
     const sorted = list.slice().sort(newestFirst);
     const active = sorted.filter((h) => h.status === "보유");
-    const sold = sorted.filter((h) => h.status === "매도");
 
     let totalDeclaredEok = 0;
     let totalEstimatedEok = 0;
@@ -453,7 +450,6 @@ export function computeDashboardStats(data: Dataset) {
     memberRanks.push({
       member,
       activeCount: active.length,
-      soldCount: sold.length,
       totalDeclaredEok: Number(totalDeclaredEok.toFixed(2)),
       totalEstimatedEok: Number(totalEstimatedEok.toFixed(2)),
       totalGainEok: Number(totalGainEok.toFixed(2)),
@@ -521,13 +517,11 @@ export function computeDashboardStats(data: Dataset) {
   aptRanks.sort((a, b) => b.displayPriceEok - a.displayPriceEok);
 
   const totalActiveHoldings = memberRanks.reduce((s, m) => s + m.activeCount, 0);
-  const totalSoldHoldings = memberRanks.reduce((s, m) => s + m.soldCount, 0);
   const totalOwnersCount = memberRanks.filter((m) => m.activeCount > 0).length;
 
   return {
     currentTerm,
     totalActiveHoldings,
-    totalSoldHoldings,
     totalOwnersCount,
     multiOwnersCount: multiOwners.length,
     partyStats,

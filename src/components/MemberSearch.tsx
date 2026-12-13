@@ -115,7 +115,7 @@ export function MemberSearch({ data, initialQuery = "" }: MemberSearchProps) {
                 </div>
                 <ShareButton
                   title={`${member.name} 의원 보유 아파트 | 정치인따라강남가자`}
-                  text={`${member.name} (${member.party}) 국회의원의 아파트 보유·매도 이력`}
+                  text={`${member.name} (${member.party}) 국회의원의 아파트 보유 이력`}
                   url={`/?tab=members&member=${encodeURIComponent(member.name)}`}
                   label="링크 공유"
                 />
@@ -125,11 +125,7 @@ export function MemberSearch({ data, initialQuery = "" }: MemberSearchProps) {
                 {history.map((h) => {
                   const val = holdingValuation(data, h);
                   const dotColor =
-                    h.status === "보유"
-                      ? "bg-primary"
-                      : h.status === "퇴직 시 보유"
-                        ? "bg-amber-500"
-                        : "bg-sold";
+                    h.status === "보유" ? "bg-primary" : "bg-amber-500";
                   return (
                     <li key={h.id} className="relative">
                       <span

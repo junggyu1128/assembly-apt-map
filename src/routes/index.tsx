@@ -9,18 +9,18 @@ import { MemberSearch } from "@/components/MemberSearch";
 import { NoticeDialog } from "@/components/NoticeDialog";
 import { StatsDashboard } from "@/components/StatsDashboard";
 import { DISCLAIMER } from "@/data/holdings";
-import { filterApartments, normalizeDataset, type MapFilter } from "@/lib/holdings";
+import { filterApartments, normalizeDataset, type MapFilterState } from "@/lib/holdings";
 import { datasetQuery } from "@/lib/holdings-data";
 
 const TITLE = "정치인따라강남가자 | 국회의원 보유 아파트 지도";
-const DESCRIPTION = "국회의원이 보유·매도한 아파트를 지도와 의원별 이력으로 한눈에 확인하세요.";
+const DESCRIPTION = "국회의원이 보유한 아파트를 지도와 의원별 이력으로 한눈에 확인하세요.";
 
 interface HomeSearch {
   tab?: "members" | "stats";
   /** 기준 범위: 기본값은 현직(최신 대수), 'all'이면 역대 전체 포함 */
   scope?: "all";
-  /** 지도 필터: 보유중만 / 매도완료만 / 퇴직 시 보유 */
-  show?: "held" | "sold" | "retired";
+  /** 지도 필터: 보유중만 / 퇴직 시 보유 */
+  show?: "held" | "retired";
   /** 지도 필터: 정당 */
   party?: string;
   /** 공유 링크로 바로 열 아파트 ID */
@@ -40,7 +40,7 @@ export const Route = createFileRoute("/")({
     return {
       ...(tab === "members" || tab === "stats" ? { tab } : {}),
       ...(scope === "all" ? { scope } : {}),
-      ...(show === "held" || show === "sold" || show === "retired" ? { show } : {}),
+      ...(show === "held" || show === "retired" ? { show } : {}),
       ...(typeof party === "string" && party !== "" ? { party } : {}),
       ...(typeof apt === "string" && apt !== "" ? { apt } : {}),
       ...(typeof member === "string" && member !== "" ? { member } : {}),
@@ -68,7 +68,7 @@ function Index() {
   const [selectedId, setSelectedId] = useState<string | null>(apt ?? null);
   const { data: rawData, isError, refetch } = useQuery(datasetQuery);
 
-  // 동일 단지 통합 + 전직 의원 미매도 최종 이력('퇴직 시 보유') 자동 정규화
+  // 동일 단지 통합 + 중복 제거 + 매도 내역 제외 + 전직 의원 퇴직 시 보유 정규화
   const data = useMemo(() => (rawData ? normalizeDataset(rawData) : undefined), [rawData]);
 
   useEffect(() => {
@@ -87,22 +87,20 @@ function Index() {
     }
   }, [apt, data, rawData]);
 
-  const filter = useMemo<MapFilter>(() => {
-    if (show) {
-      const status =
-        show === "held" ? "보유" : show === "sold" ? "매도" : ("퇴직 시 보유" as const);
-      return { kind: "status", status };
-    }
-    if (party) return { kind: "party", party };
-    if (scope === "all") return { kind: "all" };
-    return { kind: "current" };
+  const filter = useMemo<MapFilterState>(() => {
+    const status = show === "held" ? "보유" : show === "retired" ? "퇴직 시 보유" : undefined;
+    return {
+      scope: scope === "all" ? "all" : "current",
+      ...(status ? { status } : {}),
+      ...(party ? { party } : {}),
+    };
   }, [scope, show, party]);
 
   const shown = useMemo(() => (data ? filterApartments(data, filter) : []), [data, filter]);
   const filterSearch = {
     ...(scope ? { scope } : {}),
     ...(show ? { show } : {}),
-    ...(!show && party ? { party } : {}),
+    ...(party ? { party } : {}),
   };
 
   const tabClass = (active: boolean) =>
