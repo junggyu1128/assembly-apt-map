@@ -42,6 +42,7 @@ export function ApartmentSheet({ data, apartmentId, onClose }: ApartmentSheetPro
     queryFn: () =>
       runFetch({
         data: {
+          apartmentId: apartment!.id,
           apartmentName: apartment!.name,
           address: apartment!.address,
         },

@@ -51,6 +51,7 @@ export function ApartmentPriceChart({ apartment, holdings }: ApartmentPriceChart
     queryFn: () =>
       runFetch({
         data: {
+          apartmentId: apartment.id,
           apartmentName: apartment.name,
           address: apartment.address,
         },

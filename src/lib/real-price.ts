@@ -10,6 +10,8 @@ export interface Trade {
   price: number;
   /** 계약일 YYYY-MM-DD */
   date: string;
+  /** 층 */
+  floor?: number | null;
 }
 
 /** 주소 첫 단어(시·도) -> 시·군·구 코드 앞 2자리 */
@@ -106,6 +108,8 @@ export function parseTrades(xml: string): { trades: Trade[]; totalCount: number 
     const d = tag(item, "dealDay");
     const name = tag(item, "aptNm");
     const dong = tag(item, "umdNm");
+    const floorRaw = Number(tag(item, "floor"));
+    const floor = Number.isFinite(floorRaw) && floorRaw !== 0 ? floorRaw : null;
     if (!name || !Number.isFinite(price) || price <= 0 || !Number.isFinite(area) || !y || !mo || !d) continue;
     trades.push({
       name,
@@ -113,6 +117,7 @@ export function parseTrades(xml: string): { trades: Trade[]; totalCount: number 
       area,
       price,
       date: `${y}-${mo.padStart(2, "0")}-${d.padStart(2, "0")}`,
+      floor,
     });
   }
   return { trades, totalCount: Number(tag(xml, "totalCount")) || trades.length };

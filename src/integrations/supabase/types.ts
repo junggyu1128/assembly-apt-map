@@ -46,6 +46,45 @@ export type Database = {
         }
         Relationships: []
       }
+      apartment_trades: {
+        Row: {
+          apartment_id: string
+          area: number
+          created_at: string
+          deal_date: string
+          floor: number | null
+          id: string
+          price: number
+        }
+        ComputedFields: never
+        Insert: {
+          apartment_id: string
+          area: number
+          created_at?: string
+          deal_date: string
+          floor?: number | null
+          id?: string
+          price: number
+        }
+        Update: {
+          apartment_id?: string
+          area?: number
+          created_at?: string
+          deal_date?: string
+          floor?: number | null
+          id?: string
+          price?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "apartment_trades_apartment_id_fkey"
+            columns: ["apartment_id"]
+            isOneToOne: false
+            referencedRelation: "apartments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       apartments: {
         Row: {
           address: string

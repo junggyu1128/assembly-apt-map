@@ -21,6 +21,7 @@ import { isExcelFile, isLegacyExcelFile, readExcelTable } from "@/lib/excel-impo
 import { datasetQuery } from "@/lib/holdings-data";
 import { planImport, saveImport } from "@/lib/import-holdings";
 import { updateRecentPrices } from "@/lib/real-price.functions";
+import { parseMolitTradeFiles, saveMolitTrades, type TradeImportSummary } from "@/lib/trade-import";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({
@@ -123,6 +124,7 @@ function AdminPage() {
         {admin.data === true && unlocked && (
           <>
             <RecentPriceUpdate />
+            <MolitTradeUpload />
             <RegeocodeApartments />
             <CsvUpload />
             <CurrentData />
@@ -278,6 +280,117 @@ function RecentPriceUpdate() {
   );
 }
 
+
+function MolitTradeUpload() {
+  const { data } = useQuery(datasetQuery);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [summary, setSummary] = useState<TradeImportSummary | null>(null);
+  const [parsing, setParsing] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [savedCount, setSavedCount] = useState<number | null>(null);
+  const [errMsg, setErrMsg] = useState("");
+
+  const onFiles = async (e: ChangeEvent<HTMLInputElement>) => {
+    const fileList = e.target.files;
+    setSummary(null);
+    setSavedCount(null);
+    setErrMsg("");
+    if (!fileList || fileList.length === 0) return;
+
+    setParsing(true);
+    try {
+      const files = Array.from(fileList);
+      const res = await parseMolitTradeFiles(files, data?.apartments ?? []);
+      setSummary(res);
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : "실거래가 파일을 읽지 못했습니다.");
+    } finally {
+      setParsing(false);
+    }
+  };
+
+  const save = useMutation({
+    mutationFn: async () => {
+      if (!summary || summary.matchedRows.length === 0) return 0;
+      return saveMolitTrades(summary.matchedRows, (done, total) => setProgress({ done, total }));
+    },
+    onSuccess: (count) => {
+      setSavedCount(count);
+      setSummary(null);
+      setProgress(null);
+      if (inputRef.current) inputRef.current.value = "";
+    },
+    onSettled: () => setProgress(null),
+  });
+
+  return (
+    <section className="rounded-xl border bg-card p-5 shadow-sm">
+      <div className="min-w-0">
+        <h2 className="text-base font-bold text-foreground">20년 실거래가 CSV 일괄 적재</h2>
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+          국토교통부 실거래가 공개시스템(rt.molit.go.kr)에서 내려받은 아파트 매매 CSV·Excel 파일을
+          여러 개 한꺼번에 선택하면, 우리 DB에 등록된 국회의원 보유 단지와 일치하는 거래만 자동 필터링해
+          저장합니다.
+        </p>
+      </div>
+
+      <label className="mt-3 flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-input bg-background px-4 py-5 text-sm font-semibold text-foreground transition-colors hover:border-primary hover:bg-accent">
+        <Upload className="size-4 text-primary" />
+        <span>국토부 실거래가 CSV/Excel 파일 선택 (다중 선택 가능)</span>
+        <input
+          ref={inputRef}
+          type="file"
+          multiple
+          accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          onChange={onFiles}
+          className="sr-only"
+        />
+      </label>
+
+      {parsing && (
+        <p className="mt-3 text-xs text-muted-foreground">
+          실거래가 파일에서 의원 보유 단지 거래를 추출하는 중…
+        </p>
+      )}
+      {errMsg && <p className="mt-3 text-xs text-destructive">{errMsg}</p>}
+
+      {summary && (
+        <div className="mt-3 space-y-2.5 rounded-lg bg-muted/60 p-3 text-xs">
+          <p className="text-foreground">
+            전체 읽은 거래 <span className="font-bold">{summary.totalRowsRead.toLocaleString()}건</span> 중{" "}
+            <span className="font-bold text-primary">
+              {summary.matchedApartmentsCount}개 단지 · {summary.matchedRows.length.toLocaleString()}건
+            </span>
+            이 매칭되었습니다.
+          </p>
+          <button
+            type="button"
+            disabled={summary.matchedRows.length === 0 || save.isPending}
+            onClick={() => save.mutate()}
+            className="rounded-md bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
+          >
+            {save.isPending
+              ? progress
+                ? `DB 저장 중… (${progress.done.toLocaleString()}/${progress.total.toLocaleString()}건)`
+                : "DB 저장 중…"
+              : `${summary.matchedRows.length.toLocaleString()}건 실거래가 DB 적재`}
+          </button>
+        </div>
+      )}
+
+      {save.isError && (
+        <p className="mt-2 text-xs text-destructive">
+          {save.error instanceof Error ? save.error.message : "저장 중 오류가 발생했습니다."}
+        </p>
+      )}
+      {savedCount !== null && (
+        <p role="status" className="mt-3 text-sm font-semibold text-foreground">
+          {savedCount.toLocaleString()}건의 실거래가 이력을 DB에 적재했습니다.
+        </p>
+      )}
+    </section>
+  );
+}
 
 function RegeocodeApartments() {
   const queryClient = useQueryClient();

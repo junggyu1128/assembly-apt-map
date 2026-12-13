@@ -2,10 +2,9 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { LAWD_CODES } from "./lawd-codes.server";
-import { lawdCode, pickRecentTrade, recentMonths, TradeApiError } from "./real-price";
+import { filterComplexTrades, lawdCode, pickRecentTrade, recentMonths, TradeApiError } from "./real-price";
 import { fetchMonthTrades } from "./real-price.server";
 
-/** 한 번 호출에 병렬로 처리하는 시·군·구 수 (3 -> 12로 4배 상향) */
 const DISTRICTS_PER_CALL = 12;
 const PAGE = 1000;
 
@@ -14,11 +13,8 @@ export interface RecentPriceStep {
   done: boolean;
   nextCursor: number;
   totalDistricts: number;
-  /** 실거래가를 찾아 저장한 내역 수 */
   updated: number;
-  /** 최근 3개월 거래가 없어 비운 내역 수 */
   noTrade: number;
-  /** 주소에서 시·군·구를 찾지 못한 아파트 (첫 호출에서만 채움) */
   unknownAddresses: string[];
 }
 
@@ -43,7 +39,6 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
     const serviceKey = process.env["DATA_GO_KR_SERVICE_KEY"];
     if (!serviceKey) return { ...step, error: "국토교통부 인증키가 저장되어 있지 않습니다." };
 
-    // 1. 아파트를 시·군·구 코드별로 묶습니다.
     const districts = new Map<string, { id: string; name: string; address: string }[]>();
     for (let from = 0; ; from += PAGE) {
       const { data: rows, error } = await supabase
@@ -77,7 +72,6 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
       return step;
     }
 
-    // 2. 최대 12개 시·군·구의 최근 3개월 실거래가를 동시에 병렬 조회합니다.
     const districtTradesResults = await Promise.all(
       targetCodes.map(async (code) => {
         try {
@@ -96,7 +90,6 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
       return { ...step, error: firstErr.error };
     }
 
-    // 3. 조회된 모든 아파트의 보유/매도 내역을 한 번에 읽어 최신 기준일 내역만 갱신합니다.
     const allApts = targetCodes.flatMap((c) => districts.get(c) ?? []);
     const aptToCode = new Map<string, string>();
     const aptNames = new Map<string, string>();
@@ -110,8 +103,48 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
     }
 
     const tradesByCode = new Map(districtTradesResults.map((r) => [r.code, r.trades]));
-    const aptIds = allApts.map((a) => a.id);
 
+    // 1) 새로 조회된 최근 3개월 실거래 내역을 `apartment_trades` 테이블에도 자동 누적 저장합니다.
+    const newTradeRows: {
+      apartment_id: string;
+      deal_date: string;
+      area: number;
+      price: number;
+      floor: number | null;
+    }[] = [];
+
+    for (const apt of allApts) {
+      const code = aptToCode.get(apt.id) ?? "";
+      const trades = tradesByCode.get(code) ?? [];
+      const complexTrades = filterComplexTrades(trades, apt.name, apt.address);
+      for (const t of complexTrades) {
+        newTradeRows.push({
+          apartment_id: apt.id,
+          deal_date: t.date,
+          area: t.area,
+          price: t.price,
+          floor: t.floor ?? null,
+        });
+      }
+    }
+
+    if (newTradeRows.length > 0) {
+      // 중복 제거 후 500건씩 upsert
+      const dedupTrades = new Map<string, (typeof newTradeRows)[number]>();
+      for (const tr of newTradeRows) {
+        dedupTrades.set(`${tr.apartment_id}|${tr.deal_date}|${tr.area}|${tr.price}|${tr.floor ?? ""}`, tr);
+      }
+      const uniqueTrades = [...dedupTrades.values()];
+      for (let i = 0; i < uniqueTrades.length; i += 500) {
+        const slice = uniqueTrades.slice(i, i + 500);
+        await supabase
+          .from("apartment_trades")
+          .upsert(slice, { onConflict: "apartment_id,deal_date,area,price,floor", ignoreDuplicates: true });
+      }
+    }
+
+    // 2) 각 보유 내역의 최근 실거래가(holdings.recent_price) 갱신
+    const aptIds = allApts.map((a) => a.id);
     const allHoldings: {
       id: string;
       member_id: string;
@@ -132,7 +165,6 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
       if (holdings) allHoldings.push(...holdings);
     }
 
-    // 동일 의원 + 동일 아파트는 가장 최근 기준일 1건만 실거래가를 매칭하면 됩니다 (과거 연도 중복 행 스킵).
     const latestByMemberApt = new Map<string, (typeof allHoldings)[number]>();
     for (const h of allHoldings) {
       const key = `${h.member_id} ${h.apartment_id}`;
@@ -142,7 +174,6 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
       }
     }
 
-    // 같은 (아파트 + 면적) 조합은 1번만 계산해 캐싱합니다.
     const matchCache = new Map<string, { price: number | null; date: string | null }>();
     const updates: { id: string; recent_price: number | null; recent_deal_date: string | null }[] = [];
 
@@ -173,7 +204,6 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
       }
     }
 
-    // 4. 변경된 행만 30건씩 병렬 업데이트합니다.
     const UPDATE_BATCH = 30;
     for (let i = 0; i < updates.length; i += UPDATE_BATCH) {
       const slice = updates.slice(i, i + UPDATE_BATCH);
