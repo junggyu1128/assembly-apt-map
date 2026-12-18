@@ -217,9 +217,9 @@ function RecentPriceUpdate() {
         for (;;) {
           step = await runStep({ data: { cursor } });
           if (!step.error) break;
-          if (step.error.includes("429") && retries < 3) {
+          if ((step.error.includes("429") || step.error.includes("요청제한")) && retries < 5) {
             retries += 1;
-            await new Promise((r) => setTimeout(r, 2500 * retries));
+            await new Promise((r) => setTimeout(r, 4000 * retries));
             continue;
           }
           throw new Error(step.error);

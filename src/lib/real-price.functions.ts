@@ -2,10 +2,12 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { LAWD_CODES } from "./lawd-codes.server";
-import { filterComplexTrades, lawdCode, pickRecentTrade, recentMonths, TradeApiError } from "./real-price";
+import { filterComplexTrades, lawdCode, pickRecentTrade, recentMonths, TradeApiError, type Trade } from "./real-price";
 import { fetchMonthTrades } from "./real-price.server";
 
-const DISTRICTS_PER_CALL = 12;
+// 429 방어: 호출당 3개 지역만 처리하고, 월별 조회는 동시성 1 + 350ms 간격으로 직렬화
+const DISTRICTS_PER_CALL = 3;
+const MONTH_STAGGER_MS = 350;
 const PAGE = 1000;
 
 export interface RecentPriceStep {
@@ -16,6 +18,10 @@ export interface RecentPriceStep {
   updated: number;
   noTrade: number;
   unknownAddresses: string[];
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export const updateRecentPrices = createServerFn({ method: "POST" })
@@ -72,29 +78,45 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
       return step;
     }
 
-    const districtTradesResults = await Promise.all(
-      targetCodes.map(async (code) => {
-        try {
-          const trades = (await Promise.all(months.map((ym) => fetchMonthTrades(serviceKey, code, ym)))).flat();
-          return { code, trades, error: null as string | null };
-        } catch (e) {
-          const reason = e instanceof TradeApiError ? e.message : "연결하지 못했습니다";
-          if (!(e instanceof TradeApiError)) console.error("[real-price] fetch failed", e);
-          return { code, trades: [], error: `국토교통부 실거래가 자료를 불러오지 못했습니다: ${reason}` };
+    const districtTradesResults: { code: string; trades: Trade[]; error: string | null }[] = [];
+    for (const code of targetCodes) {
+      try {
+        const trades: Trade[] = [];
+        for (let i = 0; i < months.length; i++) {
+          const ym = months[i]!;
+          if (i > 0) await sleep(MONTH_STAGGER_MS);
+          const monthTrades = await fetchMonthTrades(serviceKey, code, ym);
+          trades.push(...monthTrades);
         }
-      }),
-    );
-
-    const firstErr = districtTradesResults.find((r) => r.error !== null);
-    if (firstErr && firstErr.error) {
-      return { ...step, error: firstErr.error };
+        districtTradesResults.push({ code, trades, error: null });
+      } catch (e) {
+        const reason = e instanceof TradeApiError ? e.message : "연결하지 못했습니다";
+        if (!(e instanceof TradeApiError)) console.error("[real-price] fetch failed", e);
+        districtTradesResults.push({
+          code,
+          trades: [],
+          error: `국토교통부 실거래가 자료를 불러오지 못했습니다: ${reason}`,
+        });
+      }
     }
 
-    const allApts = targetCodes.flatMap((c) => districts.get(c) ?? []);
+    const succeededCodes = new Set(
+      districtTradesResults.filter((r) => r.error === null).map((r) => r.code),
+    );
+    if (succeededCodes.size === 0) {
+      return {
+        ...step,
+        error: districtTradesResults[0]?.error ?? "국토교통부 실거래가 자료를 불러오지 못했습니다.",
+      };
+    }
+
+    const activeApts = targetCodes
+      .filter((c) => succeededCodes.has(c))
+      .flatMap((c) => districts.get(c) ?? []);
     const aptToCode = new Map<string, string>();
     const aptNames = new Map<string, string>();
     const aptAddresses = new Map<string, string>();
-    for (const c of targetCodes) {
+    for (const c of succeededCodes) {
       for (const a of districts.get(c) ?? []) {
         aptToCode.set(a.id, c);
         aptNames.set(a.id, a.name);
@@ -104,7 +126,7 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
 
     const tradesByCode = new Map(districtTradesResults.map((r) => [r.code, r.trades]));
 
-    // 1) 새로 조회된 최근 3개월 실거래 내역을 `apartment_trades` 테이블에도 자동 누적 저장합니다.
+    // 1) 성공한 지역의 최근 3개월 거래를 apartment_trades에 누적 저장
     const newTradeRows: {
       apartment_id: string;
       deal_date: string;
@@ -113,7 +135,7 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
       floor: number | null;
     }[] = [];
 
-    for (const apt of allApts) {
+    for (const apt of activeApts) {
       const code = aptToCode.get(apt.id) ?? "";
       const trades = tradesByCode.get(code) ?? [];
       const complexTrades = filterComplexTrades(trades, apt.name, apt.address);
@@ -129,7 +151,6 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
     }
 
     if (newTradeRows.length > 0) {
-      // 중복 제거 후 500건씩 upsert
       const dedupTrades = new Map<string, (typeof newTradeRows)[number]>();
       for (const tr of newTradeRows) {
         dedupTrades.set(`${tr.apartment_id}|${tr.deal_date}|${tr.area}|${tr.price}|${tr.floor ?? ""}`, tr);
@@ -143,8 +164,8 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
       }
     }
 
-    // 2) 각 보유 내역의 최근 실거래가(holdings.recent_price) 갱신
-    const aptIds = allApts.map((a) => a.id);
+    // 2) holdings 최신 내역 갱신
+    const aptIds = activeApts.map((a) => a.id);
     const allHoldings: {
       id: string;
       member_id: string;
@@ -204,7 +225,7 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
       }
     }
 
-    const UPDATE_BATCH = 30;
+    const UPDATE_BATCH = 20;
     for (let i = 0; i < updates.length; i += UPDATE_BATCH) {
       const slice = updates.slice(i, i + UPDATE_BATCH);
       const results = await Promise.all(
