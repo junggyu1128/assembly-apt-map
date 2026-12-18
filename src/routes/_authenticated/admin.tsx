@@ -212,8 +212,18 @@ function RecentPriceUpdate() {
       const total = { updated: 0, noTrade: 0, unknownAddresses: [] as string[] };
       let cursor = 0;
       for (;;) {
-        const step = await runStep({ data: { cursor } });
-        if (step.error) throw new Error(step.error);
+        let step;
+        let retries = 0;
+        for (;;) {
+          step = await runStep({ data: { cursor } });
+          if (!step.error) break;
+          if (step.error.includes("429") && retries < 3) {
+            retries += 1;
+            await new Promise((r) => setTimeout(r, 2500 * retries));
+            continue;
+          }
+          throw new Error(step.error);
+        }
         total.updated += step.updated;
         total.noTrade += step.noTrade;
         total.unknownAddresses.push(...step.unknownAddresses);
