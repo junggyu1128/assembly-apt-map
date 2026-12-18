@@ -49,7 +49,7 @@ function AuthPage() {
       <main className="flex flex-1 items-center justify-center px-4">
         <div className="w-full max-w-sm rounded-2xl border bg-card p-6 shadow-sheet">
           <div className="text-center">
-            <img src="/favicon.svg" alt="" className="mx-auto size-10" />
+            <img src="/favicon.png" alt="" className="mx-auto size-10" />
             <h1 className="mt-3 text-lg font-extrabold tracking-tight text-foreground">관리자 로그인</h1>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
               Supabase에 등록된 관리자 이메일과 비밀번호로 로그인해 주세요.

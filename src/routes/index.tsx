@@ -112,7 +112,7 @@ function Index() {
     <div className="min-h-dvh bg-secondary">
       <div className="mx-auto flex h-dvh max-w-[480px] flex-col overflow-hidden bg-background shadow-sheet">
         <header className="flex shrink-0 items-center gap-2 border-b bg-background px-4 py-3">
-          <img src="/favicon.svg" alt="" className="size-6" />
+          <img src="/favicon.png" alt="" className="size-6" />
           <h1 className="text-base font-extrabold tracking-tight text-foreground">정치인따라강남가자</h1>
           <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
             국회의원 보유 아파트 현황
