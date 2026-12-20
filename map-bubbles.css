@@ -1,18 +1,48 @@
-/* 모바일 지도 밝기 보정 및 말풍선 2/3 축소 (기존 색상/테두리/그라데이션 유지) */
+/* 모바일 지도 밝기 보정 및 말풍선 2/3 축소 (보유중: 파란색, 매도완료: 회색) */
 .kakao-map-brighten,
 .kakao-map-brighten > div {
   filter: brightness(1.06) contrast(1.03) saturate(0.95);
 }
 
 .price-bubble {
+  display: inline-flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
   padding: 3px 6px !important;
   border-radius: 7px !important;
   gap: 1px !important;
   line-height: 1.15 !important;
+  background-color: #2563eb !important;
+  border: 1px solid #1d4ed8 !important;
+  color: #ffffff !important;
   transform: scale(0.67);
   transform-origin: 50% 100%;
 }
 
+.price-bubble[data-sold="true"] {
+  background-color: #64748b !important;
+  border-color: #475569 !important;
+}
+
 .price-bubble[data-selected="true"] {
-  transform: scale(0.74);
+  transform: scale(0.75);
+  border-color: #0f172a !important;
+}
+
+.price-bubble-name {
+  display: block !important;
+  font-size: 9px !important;
+  font-weight: 600 !important;
+  color: #dbeafe !important;
+}
+
+.price-bubble[data-sold="true"] .price-bubble-name {
+  color: #e2e8f0 !important;
+}
+
+.price-bubble-price {
+  display: block !important;
+  font-size: 10px !important;
+  font-weight: 800 !important;
+  color: #ffffff !important;
 }

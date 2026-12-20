@@ -457,8 +457,16 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect }: KakaoMa
   useEffect(() => {
     for (const [id, { el, overlay }] of bubblesRef.current) {
       const selected = id === selectedId;
+      const isMuted = el.dataset["sold"] === "true";
       el.dataset["selected"] = String(selected);
       overlay.setZIndex(selected ? 10 : 1);
+      el.style.transform = selected ? "scale(0.75)" : "scale(0.67)";
+      el.style.backgroundColor = isMuted ? "#64748b" : "#2563eb";
+      el.style.border = selected
+        ? "2px solid #0f172a"
+        : isMuted
+          ? "1px solid #475569"
+          : "1px solid #1d4ed8";
     }
     const target = selectedId ? bubblesRef.current.get(selectedId) : undefined;
     const kakao = kakaoRef.current;
@@ -549,23 +557,53 @@ function createBubble(
   if (isMuted) el.dataset["sold"] = "true";
   el.setAttribute("aria-label", `${apt.name} ${priceText} 상세 보기`);
 
-  // 크기만 2/3 수준으로 줄이고, 배경색/테두리/글자색은 기존 CSS(.price-bubble*)가 담당하도록 둡니다.
+  // 보유중: 파란색 계열 / 매도완료(퇴직 시 보유 포함): 회색 계열 + 2/3 축소 크기
+  const isSelected = el.dataset["selected"] === "true";
   Object.assign(el.style, {
+    display: "inline-flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
     padding: "3px 6px",
-    borderRadius: "7px",
     gap: "1px",
+    borderRadius: "7px",
     lineHeight: "1.15",
-    transform: "scale(0.67)",
+    backgroundColor: isMuted ? "#64748b" : "#2563eb",
+    border: isMuted ? "1px solid #475569" : "1px solid #1d4ed8",
+    boxShadow: "0 2px 6px rgba(15, 23, 42, 0.22)",
+    color: "#ffffff",
+    opacity: "1",
+    visibility: "visible",
+    cursor: "pointer",
+    whiteSpace: "nowrap",
+    transform: isSelected ? "scale(0.74)" : "scale(0.67)",
     transformOrigin: "50% 100%",
   });
 
   const name = document.createElement("span");
   name.className = "price-bubble-name";
   name.textContent = formatBubbleApartmentName(apt.name, apt.address) || apt.name;
+  Object.assign(name.style, {
+    display: "block",
+    fontSize: "9px",
+    fontWeight: "600",
+    color: isMuted ? "#e2e8f0" : "#dbeafe",
+    maxWidth: "84px",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  });
 
   const price = document.createElement("span");
   price.className = "price-bubble-price";
   price.textContent = priceText || "실거래 없음";
+  Object.assign(price.style, {
+    display: "block",
+    fontSize: "10px",
+    fontWeight: "800",
+    color: "#ffffff",
+    whiteSpace: "nowrap",
+  });
 
   el.append(name, price);
   el.addEventListener("click", (event) => {
