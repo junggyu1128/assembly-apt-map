@@ -197,7 +197,7 @@ export function StatsDashboard({
                             item.totalGainEok > 0 ? "text-rose-600" : "text-blue-600"
                           }`}
                         >
-                          차익 {formatPriceDiff(item.totalGainEok)}
+                          예상차액 {formatPriceDiff(item.totalGainEok)}
                         </p>
                       )}
                     </div>

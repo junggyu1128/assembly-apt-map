@@ -10,7 +10,7 @@ import { NoticeDialog } from "@/components/NoticeDialog";
 import { StatsDashboard } from "@/components/StatsDashboard";
 import { DISCLAIMER } from "@/data/holdings";
 import { filterApartments, normalizeDataset, type MapFilterState } from "@/lib/holdings";
-import { datasetQuery } from "@/lib/holdings-data";
+import { chartCacheQuery, datasetQuery } from "@/lib/holdings-data";
 
 const TITLE = "정치인따라강남가자 | 국회의원 보유 아파트 지도";
 const DESCRIPTION = "국회의원이 보유한 아파트를 지도와 의원별 이력으로 한눈에 확인하세요.";
@@ -67,6 +67,8 @@ function Index() {
 
   const [selectedId, setSelectedId] = useState<string | null>(apt ?? null);
   const { data: rawData, isError, refetch } = useQuery(datasetQuery);
+  // 앱 진입 시 백그라운드에서 모든 아파트의 20년 차트 캐시를 미리 로드
+  useQuery(chartCacheQuery);
 
   // 동일 단지 통합 + 중복 제거 + 매도 내역 제외 + 전직 의원 퇴직 시 보유 정규화
   const data = useMemo(() => (rawData ? normalizeDataset(rawData) : undefined), [rawData]);

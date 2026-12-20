@@ -149,7 +149,7 @@ export function MemberSearch({ data, initialQuery = "" }: MemberSearchProps) {
                       </p>
                       {val.isRecentTrade && (
                         <p className="mt-1 text-xs text-muted-foreground">
-                          최근 실거래 {formatPrice(val.currentEok)} · 시세차익{" "}
+                          {val.isRealized ? `매도가 ${formatPrice(val.currentEok)} · 차액 ` : `최근 실거래 ${formatPrice(val.currentEok)} · 예상차액 `}
                           <span
                             className={`font-bold ${
                               val.diffEok > 0.05

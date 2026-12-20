@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Apartment, Dataset } from "@/data/holdings";
-import { bubblePrice } from "@/lib/holdings";
+import { bubblePrice, formatBubbleApartmentName } from "@/lib/holdings";
 
 // 카카오 JavaScript 키는 공개용(publishable) 키라 코드에 둡니다.
 const KAKAO_JS_KEY = "cc3a79ad2588a0170606561b35bdd664";
@@ -158,6 +158,54 @@ function searchRawAddress(
  * 법정동까지만 있는 주소라도 단지명이 있으면 카카오 장소(키워드) 검색으로 실제 아파트 좌표를 우선 찾고,
  * 찾지 못하면 행정구역 주소 좌표로 대체합니다.
  */
+export { isGenericApartmentName };
+
+/**
+ * 아파트명이 '부림동 아파트', '별양동 아파트'처럼 주소명만 적힌 경우,
+ * 주소 좌표 반경 내 실제 아파트 단지를 카카오 장소 검색으로 찾아 실제 단지명과 좌표를 반환합니다.
+ */
+export async function resolveApartmentFromAddress(
+  address: string,
+  apartmentName?: string,
+): Promise<{ name: string | null; lat: number; lng: number } | null> {
+  const kakao = await loadKakao();
+  const cleanAddr = address.trim();
+  const cleanName = (apartmentName ?? "").trim();
+
+  if (cleanName && !isGenericApartmentName(cleanName)) {
+    const coords = await geocodeAddress(cleanAddr, cleanName);
+    return coords ? { name: null, ...coords } : null;
+  }
+
+  // 주소 기반 키워드("주소 아파트")로 실제 아파트 단지명 매칭 시도
+  const { gu, dong } = extractRegionTokens(cleanAddr);
+  const found = await new Promise<{ name: string; lat: number; lng: number } | null>((resolve) => {
+    new kakao.maps.services.Places().keywordSearch(
+      `${cleanAddr} 아파트`,
+      (result, status) => {
+        if (status !== kakao.maps.services.Status.OK || result.length === 0) return resolve(null);
+        const inRegion = result.filter((item) => {
+          const full = `${item.address_name} ${item.road_address_name}`;
+          if (gu && !full.includes(gu)) return false;
+          if (dong && !full.includes(dong)) return false;
+          return true;
+        });
+        const best = inRegion[0] ?? result[0];
+        if (!best) return resolve(null);
+        const lat = Number(best.y);
+        const lng = Number(best.x);
+        if (!isFinite(lat) || !isFinite(lng)) return resolve(null);
+        resolve({ name: best.place_name.trim(), lat, lng });
+      },
+      { size: 5 },
+    );
+  });
+  if (found) return found;
+
+  const fallback = await searchRawAddress(kakao, cleanAddr);
+  return fallback ? { name: null, ...fallback } : null;
+}
+
 export async function geocodeAddress(
   address: string,
   apartmentName?: string,
@@ -440,7 +488,7 @@ function createBubble(
 
   const name = document.createElement("span");
   name.className = "price-bubble-name";
-  name.textContent = apt.name;
+  name.textContent = formatBubbleApartmentName(apt.name, apt.address);
 
   const price = document.createElement("span");
   price.className = "price-bubble-price";

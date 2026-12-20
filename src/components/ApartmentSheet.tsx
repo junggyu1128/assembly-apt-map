@@ -18,6 +18,7 @@ import {
   type RecentTrade,
 } from "@/lib/holdings";
 import { pickRecentTrade } from "@/lib/real-price";
+import { chartCacheQuery } from "@/lib/holdings-data";
 import { fetchApartmentTradeHistory } from "@/lib/trade-history.functions";
 import { ApartmentPriceChart } from "@/components/ApartmentPriceChart";
 import { ShareButton } from "@/components/ShareButton";
@@ -36,6 +37,10 @@ export function ApartmentSheet({ data, apartmentId, onClose }: ApartmentSheetPro
   const currentTerm = latestAssemblyTerm(data);
   const open = apartment !== undefined;
 
+  const { data: chartCacheMap } = useQuery(chartCacheQuery);
+  const preloadedTrades = apartment ? chartCacheMap?.get(apartment.id) : undefined;
+  const hasPreloaded = Boolean(preloadedTrades && preloadedTrades.length > 0);
+
   const runFetch = useServerFn(fetchApartmentTradeHistory);
   const { data: historyData } = useQuery({
     queryKey: ["apt-trade-history-20y", apartment?.id ?? "", apartment?.name ?? "", apartment?.address ?? ""],
@@ -47,11 +52,11 @@ export function ApartmentSheet({ data, apartmentId, onClose }: ApartmentSheetPro
           address: apartment!.address,
         },
       }),
-    enabled: Boolean(apartment),
+    enabled: Boolean(apartment) && !hasPreloaded,
     staleTime: 1000 * 60 * 60 * 6,
   });
 
-  const liveTrades = historyData?.trades ?? [];
+  const liveTrades = hasPreloaded ? preloadedTrades! : (historyData?.trades ?? []);
 
   // 평형별로 각기 다른 최신 실거래가를 정확히 계산합니다 (모든 평수가 같은 가격으로 나오는 현상 방지)
   const recentByPyeong = useMemo<RecentTrade[]>(() => {
@@ -93,14 +98,19 @@ export function ApartmentSheet({ data, apartmentId, onClose }: ApartmentSheetPro
         ? pickRecentTrade(liveTrades, apartment.name, h.area, apartment.address)
         : null;
 
-    const val = matchedLive
-      ? {
-          currentEok: matchedLive.price / 10000,
-          diffEok: matchedLive.price / 10000 - h.price,
-          isRecentTrade: true,
-          dealDate: matchedLive.date,
-        }
-      : holdingValuation(data, h);
+    const baseVal = holdingValuation(data, h);
+    const val =
+      h.status === "매도"
+        ? baseVal
+        : matchedLive
+          ? {
+              ...baseVal,
+              currentEok: matchedLive.price / 10000,
+              diffEok: Number((matchedLive.price / 10000 - baseVal.purchaseEok).toFixed(2)),
+              isRecentTrade: true,
+              dealDate: matchedLive.date,
+            }
+          : baseVal;
 
     const gainPositive = val.diffEok > 0.05;
     const gainNegative = val.diffEok < -0.05;
@@ -122,7 +132,7 @@ export function ApartmentSheet({ data, apartmentId, onClose }: ApartmentSheetPro
         {/* 현재 기준 추정 시세차익 배너 */}
         <div className="mt-3 flex items-center justify-between rounded-lg bg-muted/70 px-3 py-2 text-xs">
           <span className="text-muted-foreground">
-            {isRetiredHeld ? "퇴직 당시 취득가 대비 현 시세" : "현재 시세 대비 추정 차익"}
+            {h.status === "매도" ? "매도 확정 차액 (매도가 - 매수가)" : "예상차액 (최근실거래가 - 매수가)"}
           </span>
           {val.isRecentTrade ? (
             <span
@@ -134,18 +144,18 @@ export function ApartmentSheet({ data, apartmentId, onClose }: ApartmentSheetPro
                     : "text-foreground"
               }`}
             >
-              {formatPriceDiff(val.diffEok)} (현 시세 {formatPrice(val.currentEok)})
+              {val.isRealized ? `${formatPriceDiff(val.diffEok)} (매도가 ${formatPrice(val.currentEok)})` : `${formatPriceDiff(val.diffEok)} (최근실거래 ${formatPrice(val.currentEok)})`}
             </span>
           ) : (
             <span className="font-medium text-muted-foreground">
-              실거래가 매칭 없음 (취득가 {formatPrice(h.price)})
+              실거래가 매칭 없음 (신고가 {formatPrice(h.price)})
             </span>
           )}
         </div>
 
         <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
           <Field
-            label={isRetiredHeld ? "취득가액 (퇴직 시점)" : "취득가액 (보유)"}
+            label={isRetiredHeld ? "신고가액 (퇴직 시점)" : "신고가액 (보유)"}
             value={formatPrice(h.price)}
             strong
           />
@@ -225,7 +235,7 @@ export function ApartmentSheet({ data, apartmentId, onClose }: ApartmentSheetPro
             )}
           </section>
 
-          {/* 최근 20년 실거래가 추이 및 국회의원 보유 취득가 비교 차트 */}
+          {/* 최근 20년 실거래가 추이 및 국회의원 보유 신고가 비교 차트 */}
           <ApartmentPriceChart apartment={apartment} holdings={list} />
 
           {/* 현직(22대) 국회의원 신고 내역 */}

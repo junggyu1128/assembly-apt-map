@@ -71,6 +71,38 @@ export function cleanApartmentDisplayName(name: string): string {
 /**
  * 같은 주소(법정동/읍/면) 안에서 이름 표기만 미세하게 다른 동일 단지를 하나로 묶기 위한 정규화 키입니다.
  */
+/**
+ * 말풍선에 표시할 아파트명 정제:
+ * 1) 앞부분 주소(시/도, 시/군/구, 읍/면/동/가/리, 지번) 제거
+ * 2) '아파트', '건물' 단어 전부 제거
+ * 예: "송파구 잠실동 86 아시아선수촌 아파트" -> "아시아선수촌"
+ */
+export function formatBubbleApartmentName(name: string, address?: string): string {
+  let s = cleanApartmentDisplayName(name);
+  // 앞부분 시/도, 시/군/구, 읍/면/동/가/리, 번지(숫자, 숫자-숫자, 산숫자) 반복 제거
+  const addrPrefixRe =
+    /^(?:(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)(?:특별시|광역시|특별자치시|특별자치도|도)?|[가-힣]{1,5}(?:시|군|구)|[가-힣0-9]{1,6}(?:동[0-9]*가?|읍|면|리)|산?\d+(?:-\d+)?(?:번지)?)\s+/u;
+  for (let i = 0; i < 6; i++) {
+    const next = s.replace(addrPrefixRe, "");
+    if (next === s) break;
+    s = next;
+  }
+  // 주소 문자열이 그대로 앞에 붙은 경우 제거
+  if (address) {
+    const cleanAddr = address.trim();
+    if (cleanAddr && s.startsWith(cleanAddr)) {
+      s = s.slice(cleanAddr.length).trim();
+    }
+  }
+  // '아파트' 단어 전부 제거
+  s = s.replace(/아파트/gu, "").replace(/\s+/g, " ").trim();
+  if (!s) {
+    // '부림동 아파트'처럼 동명만 남아 전부 지워진 경우 동명 유지 ('아파트' 제외)
+    return cleanApartmentDisplayName(name).replace(/아파트/gu, "").trim() || name.trim();
+  }
+  return s;
+}
+
 export function normalizeComplexKey(name: string, address: string): string {
   const dong = address.trim().split(/\s+/).pop() ?? "";
   const dongStem = dong.replace(/(?:동[0-9]*가?|읍|면|리)$/u, "");
@@ -195,8 +227,9 @@ export function normalizeDataset(data: Dataset): Dataset {
     };
   });
 
-  // 동일 의원 + 동일 아파트에 대해 가장 최근 기준일 1건만 채택합니다.
+  // 동일 의원 + 동일 아파트에 대해 가장 최근 기준일 1건 + 최초 매수가(purchasePrice)를 함께 추적합니다.
   const latestByMemberApt = new Map<string, Holding>();
+  const earliestPurchaseByMemberApt = new Map<string, { date: string; price: number }>();
   for (const h of mappedHoldings) {
     const key = `${h.memberId} ${h.apartmentId}`;
     const prev = latestByMemberApt.get(key);
@@ -204,6 +237,16 @@ export function normalizeDataset(data: Dataset): Dataset {
       latestByMemberApt.set(key, h);
     } else if (h.date === prev.date && (h.status as string) === "매도" && (prev.status as string) !== "매도") {
       latestByMemberApt.set(key, h);
+    }
+    const prevEarly = earliestPurchaseByMemberApt.get(key);
+    if (!prevEarly || h.date < prevEarly.date) {
+      earliestPurchaseByMemberApt.set(key, { date: h.date, price: h.price });
+    }
+  }
+  for (const [key, h] of latestByMemberApt) {
+    const early = earliestPurchaseByMemberApt.get(key);
+    if (early) {
+      latestByMemberApt.set(key, { ...h, purchasePrice: early.price });
     }
   }
 
@@ -353,10 +396,7 @@ export function bubblePrice(data: Dataset, apartmentId: string): string {
     const py = formatPyeong(recent.area);
     return py ? `${formatManwon(recent.price)}(${py})` : formatManwon(recent.price);
   }
-  const latest = holdingsForApartment(data, apartmentId)[0];
-  if (!latest) return "-";
-  const py = formatPyeong(latest.area);
-  return py ? `${formatPrice(latest.price)}(${py})` : formatPrice(latest.price);
+  return "실거래 없음";
 }
 
 export function isApartmentSoldOut(data: Dataset, apartmentId: string): boolean {
@@ -368,14 +408,41 @@ export function isApartmentSoldOut(data: Dataset, apartmentId: string): boolean 
 export function holdingValuation(
   data: Dataset,
   holding: Holding,
-): { currentEok: number; diffEok: number; isRecentTrade: boolean; dealDate: string | null } {
+): {
+  currentEok: number;
+  diffEok: number;
+  isRecentTrade: boolean;
+  dealDate: string | null;
+  isRealized: boolean;
+  diffLabel: "차액" | "예상차액";
+  purchaseEok: number;
+} {
+  const purchaseEok = holding.purchasePrice ?? holding.price;
+
+  // 실제 매수 후 매도 완료된 경우: 차액 = 매도가 - 매수가
+  if (holding.status === "매도") {
+    return {
+      currentEok: holding.price,
+      diffEok: Number((holding.price - purchaseEok).toFixed(2)),
+      isRecentTrade: true,
+      dealDate: holding.date,
+      isRealized: true,
+      diffLabel: "차액",
+      purchaseEok,
+    };
+  }
+
+  // 아직 매도되지 않은 경우: 예상차액 = 최근실거래가 - 매수가
   if (holding.recentPrice !== null) {
     const currentEok = holding.recentPrice / 10000;
     return {
       currentEok,
-      diffEok: currentEok - holding.price,
+      diffEok: Number((currentEok - purchaseEok).toFixed(2)),
       isRecentTrade: true,
       dealDate: holding.recentDealDate,
+      isRealized: false,
+      diffLabel: "예상차액",
+      purchaseEok,
     };
   }
   const aptTrades = recentTradesForApartment(data, holding.apartmentId);
@@ -387,9 +454,12 @@ export function holdingValuation(
       const currentEok = closest.price / 10000;
       return {
         currentEok,
-        diffEok: currentEok - holding.price,
+        diffEok: Number((currentEok - purchaseEok).toFixed(2)),
         isRecentTrade: true,
         dealDate: closest.date,
+        isRealized: false,
+        diffLabel: "예상차액",
+        purchaseEok,
       };
     }
   }
@@ -398,6 +468,9 @@ export function holdingValuation(
     diffEok: 0,
     isRecentTrade: false,
     dealDate: null,
+    isRealized: false,
+    diffLabel: "예상차액",
+    purchaseEok,
   };
 }
 

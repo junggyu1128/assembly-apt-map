@@ -3,7 +3,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { Download, Lock, LogOut, MapPin, RefreshCw, Trash2, Upload } from "lucide-react";
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { geocodeAddress } from "@/components/KakaoMap";
+import { geocodeAddress, isGenericApartmentName, resolveApartmentFromAddress } from "@/components/KakaoMap";
 import { StatusBadge } from "@/components/StatusBadge";
 import { DISCLAIMER } from "@/data/holdings";
 import { supabase } from "@/integrations/supabase/client";
@@ -416,20 +416,24 @@ function RegeocodeApartments() {
       for (let i = 0; i < apartments.length; i++) {
         const apt = apartments[i]!;
         setProgress({ done: i + 1, total: apartments.length });
-        const coords = await geocodeAddress(apt.address, apt.name).catch(() => null);
-        if (!coords) {
+        const resolved = await resolveApartmentFromAddress(apt.address, apt.name).catch(() => null);
+        if (!resolved) {
           failed += 1;
           continue;
         }
+        const newName =
+          resolved.name && isGenericApartmentName(apt.name) ? resolved.name : apt.name;
         const same =
-          Math.abs(apt.lat - coords.lat) < 1e-6 && Math.abs(apt.lng - coords.lng) < 1e-6;
+          newName === apt.name &&
+          Math.abs(apt.lat - resolved.lat) < 1e-6 &&
+          Math.abs(apt.lng - resolved.lng) < 1e-6;
         if (same) {
           unchanged += 1;
           continue;
         }
         const { error } = await supabase
           .from("apartments")
-          .update({ lat: coords.lat, lng: coords.lng })
+          .update({ name: newName, lat: resolved.lat, lng: resolved.lng })
           .eq("id", apt.id);
         if (error) throw new Error(error.message);
         updated += 1;
@@ -573,7 +577,7 @@ function CsvUpload() {
       <p className="mt-3 break-keep rounded-md bg-muted px-3 py-2 text-xs leading-relaxed text-muted-foreground">
         첫 줄 열 이름: <span className="font-medium text-foreground">{CSV_COLUMNS.join(", ")}</span>
         <br />
-        취득가액은 억 단위(예: 24, 18.5억), 대수가 여러 개면 "21,22"처럼 따옴표로 묶어 주세요. 위도·경도를
+        신고가액은 억 단위(예: 24, 18.5억), 대수가 여러 개면 "21,22"처럼 따옴표로 묶어 주세요. 위도·경도를
         비우면 주소로 위치를 자동으로 찾습니다. Excel 파일(.xlsx)은 첫 번째 시트를 읽으며, 여러 대수는
         21대,22대처럼 적어 주세요.
       </p>
@@ -611,7 +615,7 @@ function CsvUpload() {
               <table className="w-full min-w-[640px] text-left text-xs">
                 <thead className="sticky top-0 bg-muted text-muted-foreground">
                   <tr>
-                    {["줄", "의원", "아파트", "면적", "소유형태", "상태", "취득가액", "기준일"].map((h) => (
+                    {["줄", "의원", "아파트", "면적", "소유형태", "상태", "신고가액", "기준일"].map((h) => (
                       <th key={h} className="px-2 py-1.5 font-medium">
                         {h}
                       </th>
@@ -784,7 +788,7 @@ function CurrentData() {
           <table className="w-full min-w-[820px] whitespace-nowrap text-left text-xs">
             <thead className="bg-muted text-muted-foreground">
               <tr>
-                {["의원", "아파트", "면적", "소유형태", "상태", "취득가액", "최근 실거래가", "기준일", ""].map((h, i) => (
+                {["의원", "아파트", "면적", "소유형태", "상태", "신고가액", "최근 실거래가", "기준일", ""].map((h, i) => (
                   <th key={i} className="px-2 py-1.5 font-medium">
                     {h}
                   </th>

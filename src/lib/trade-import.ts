@@ -196,7 +196,7 @@ export async function saveMolitTrades(
   const uniqueAptIds = [...new Set(rows.map((r) => r.apartmentId))];
   for (const aptId of uniqueAptIds) {
     await (supabase as unknown as { rpc: (fn: string, args: Record<string, unknown>) => Promise<unknown> })
-      .rpc("refresh_apartment_trade_summary", { target_apt_id: aptId })
+      .rpc("refresh_apartment_chart_cache", { target_apt_id: aptId })
       .catch(() => {});
   }
   onProgress?.(rows.length, rows.length);

@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { Dataset, HoldingStatus } from "@/data/holdings";
+import type { Trade } from "@/lib/real-price";
 import { supabase } from "@/integrations/supabase/client";
 
 const PAGE = 1000;
@@ -57,4 +58,56 @@ export const datasetQuery = queryOptions({
   queryKey: ["dataset"],
   queryFn: fetchDataset,
   staleTime: 60_000,
+});
+
+
+export interface CompactChartPoint {
+  d: string; // YYYY-MM-DD
+  a: number; // area (㎡)
+  p: number; // price (만원)
+}
+
+/**
+ * 사전 생성된 모든 아파트의 20년 실거래가 차트 캐시(`apartment_chart_cache`)를
+ * 앱 시작 시 백그라운드에서 1회 프리로드합니다. (말풍선 클릭 시 0ms 즉시 렌더링)
+ */
+export async function fetchAllChartCaches(): Promise<Map<string, Trade[]>> {
+  const map = new Map<string, Trade[]>();
+  try {
+    const rows = await readAll<{ apartment_id: string; points: CompactChartPoint[] }>((from, to) =>
+      (supabase as unknown as {
+        from: (t: string) => {
+          select: (c: string) => {
+            range: (f: number, t: number) => PromiseLike<{ data: { apartment_id: string; points: CompactChartPoint[] }[] | null; error: { message: string } | null }>;
+          };
+        };
+      })
+        .from("apartment_chart_cache")
+        .select("apartment_id, points")
+        .range(from, to),
+    );
+    for (const r of rows) {
+      if (!Array.isArray(r.points) || r.points.length === 0) continue;
+      map.set(
+        r.apartment_id,
+        r.points.map((pt) => ({
+          name: "",
+          area: Number(pt.a),
+          price: Number(pt.p),
+          date: pt.d,
+          floor: null,
+        })),
+      );
+    }
+  } catch {
+    // 테이블 미생성 시 빈 맵 반환 (기존 폴백 유지)
+  }
+  return map;
+}
+
+export const chartCacheQuery = queryOptions({
+  queryKey: ["apartment-chart-cache-all"],
+  queryFn: fetchAllChartCaches,
+  staleTime: Infinity,
+  gcTime: Infinity,
 });

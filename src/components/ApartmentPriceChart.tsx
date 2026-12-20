@@ -13,6 +13,7 @@ import {
 } from "recharts";
 import type { Apartment } from "@/data/holdings";
 import { formatPrice, formatPyeong, type HoldingDetail } from "@/lib/holdings";
+import { chartCacheQuery } from "@/lib/holdings-data";
 import { fetchApartmentTradeHistory } from "@/lib/trade-history.functions";
 
 interface ApartmentPriceChartProps {
@@ -46,7 +47,11 @@ function formatShortYearMonth(ts: number): string {
 export function ApartmentPriceChart({ apartment, holdings }: ApartmentPriceChartProps) {
   const runFetch = useServerFn(fetchApartmentTradeHistory);
 
-  const { data, isPending } = useQuery({
+  const { data: chartCacheMap } = useQuery(chartCacheQuery);
+  const preloadedTrades = chartCacheMap?.get(apartment.id);
+  const hasPreloaded = Boolean(preloadedTrades && preloadedTrades.length > 0);
+
+  const { data, isPending: isFallbackPending } = useQuery({
     queryKey: ["apt-trade-history-20y", apartment.id, apartment.name, apartment.address],
     queryFn: () =>
       runFetch({
@@ -56,10 +61,12 @@ export function ApartmentPriceChart({ apartment, holdings }: ApartmentPriceChart
           address: apartment.address,
         },
       }),
+    enabled: !hasPreloaded,
     staleTime: 1000 * 60 * 60 * 6,
   });
 
-  const allTrades = data?.trades ?? [];
+  const isPending = !hasPreloaded && isFallbackPending;
+  const allTrades = hasPreloaded ? preloadedTrades! : (data?.trades ?? []);
 
   // 의원이 보유한 평형 목록 (중복 평형 제거, 오름차순)
   const memberAreas = useMemo(() => {
@@ -184,12 +191,12 @@ export function ApartmentPriceChart({ apartment, holdings }: ApartmentPriceChart
   }, [filteredTrades, filteredHoldings]);
 
   return (
-    <section aria-label="실거래가 추이 및 의원 취득가 비교" className="mt-4 rounded-xl border bg-background p-4">
+    <section aria-label="실거래가 추이 및 의원 신고가 비교" className="mt-4 rounded-xl border bg-background p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-sm font-bold text-foreground">실거래가 추이 · 의원 취득가 비교</h3>
+          <h3 className="text-sm font-bold text-foreground">실거래가 추이 · 의원 신고가 비교</h3>
           <p className="text-[11px] text-muted-foreground">
-            최근 20년 국토부 실거래가(파란선)와 국회의원 보유 취득가
+            최근 20년 국토부 실거래가(파란선)와 국회의원 보유 신고가
           </p>
         </div>
 
@@ -221,7 +228,7 @@ export function ApartmentPriceChart({ apartment, holdings }: ApartmentPriceChart
         </span>
         <span className="inline-flex items-center gap-1">
           <span className="inline-block size-2.5 rounded-full bg-emerald-600" />
-          의원 보유 취득가
+          의원 보유 신고가
         </span>
       </div>
 
@@ -315,7 +322,7 @@ export function ApartmentPriceChart({ apartment, holdings }: ApartmentPriceChart
       )}
       {!isPending && filteredTrades.length === 0 && (
         <p className="mt-1.5 text-[11px] text-muted-foreground">
-          * 국토부 실거래가 매칭 내역이 없어 의원 취득가 기준으로 표시됩니다.
+          * 국토부 실거래가 매칭 내역이 없어 의원 신고가 기준으로 표시됩니다.
         </p>
       )}
     </section>

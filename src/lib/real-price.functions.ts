@@ -162,6 +162,13 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
           .from("apartment_trades")
           .upsert(slice, { onConflict: "apartment_id,deal_date,area,price,floor", ignoreDuplicates: true });
       }
+      // 변동된 단지만 20년 차트 캐시를 증분 갱신
+      const touchedAptIds = [...new Set(uniqueTrades.map((t) => t.apartment_id))];
+      for (const aptId of touchedAptIds) {
+        await (supabase as unknown as { rpc: (fn: string, args: Record<string, unknown>) => Promise<unknown> })
+          .rpc("refresh_apartment_chart_cache", { target_apt_id: aptId })
+          .catch(() => {});
+      }
     }
 
     // 2) holdings 최신 내역 갱신
