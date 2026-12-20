@@ -555,7 +555,6 @@ function createBubble(
   if (isMuted) el.dataset["sold"] = "true";
   el.setAttribute("aria-label", `${apt.name} ${priceText} 상세 보기`);
 
-  // 별도 CSS 충돌 없이 2/3 크기 + 선명한 글자 표시를 강제 적용
   Object.assign(el.style, {
     display: "inline-flex",
     flexDirection: "column",
@@ -565,40 +564,20 @@ function createBubble(
     gap: "1px",
     borderRadius: "7px",
     lineHeight: "1.15",
-    backgroundColor: isMuted ? "#f1f5f9" : "#ffffff",
-    border: isMuted ? "1px solid #cbd5e1" : "1px solid rgba(15, 23, 42, 0.16)",
-    boxShadow: "0 2px 6px rgba(15, 23, 42, 0.16)",
-    color: "#0f172a",
-    opacity: "1",
-    visibility: "visible",
-    cursor: "pointer",
-    whiteSpace: "nowrap",
+    backgroundColor: isMuted ? "#64748b" : "#2563eb",
+    border: isMuted ? "1px solid #475569" : "1px solid #1d4ed8",
+    color: "#ffffff",
+    transform: "scale(0.67)",
+    transformOrigin: "50% 100%",
   });
 
   const name = document.createElement("span");
   name.className = "price-bubble-name";
   name.textContent = formatBubbleApartmentName(apt.name, apt.address) || apt.name;
-  Object.assign(name.style, {
-    display: "block",
-    fontSize: "9px",
-    fontWeight: "600",
-    color: isMuted ? "#64748b" : "#334155",
-    maxWidth: "78px",
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  });
 
   const price = document.createElement("span");
   price.className = "price-bubble-price";
   price.textContent = priceText || "실거래 없음";
-  Object.assign(price.style, {
-    display: "block",
-    fontSize: "10px",
-    fontWeight: "800",
-    color: isMuted ? "#475569" : "#0f766e",
-    whiteSpace: "nowrap",
-  });
 
   el.append(name, price);
   el.addEventListener("click", (event) => {
@@ -607,4 +586,5 @@ function createBubble(
   });
   return { el, priceEl: price };
 }
+
 
