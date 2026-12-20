@@ -339,10 +339,11 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect }: KakaoMa
       .then((kakao) => {
         const container = containerRef.current;
         if (cancelled || !container) return;
-        // 최초 진입 시 서울 강남구 청담동 근처가 먼저 보이도록 설정
+        // 최초 진입 시 서울 강남구 청담동(청담역·청담사거리 일대)이 정중앙에 오도록 설정
+        const cheongdamCenter = new kakao.maps.LatLng(37.5197, 127.0535);
         const map = new kakao.maps.Map(container, {
-          center: new kakao.maps.LatLng(37.5194, 127.0473),
-          level: 6,
+          center: cheongdamCenter,
+          level: 5,
         });
         // 북한·중국·일본이 보이지 않도록 최대 축소 레벨을 대한민국 권역(12)으로 제한
         map.setMaxLevel?.(12);
@@ -401,6 +402,15 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect }: KakaoMa
         kakao.maps.event.addListener(map, "click", () => onSelectRef.current(null));
         kakaoRef.current = kakao;
         mapRef.current = map;
+        // 컨테이너 레이아웃 확정 직후 중심 좌표가 어긋나지 않도록 청담동으로 재고정
+        const recenterCheongdam = () => {
+          if (cancelled || mapRef.current !== map) return;
+          map.relayout();
+          map.setCenter(cheongdamCenter);
+          map.setLevel(5);
+        };
+        requestAnimationFrame(recenterCheongdam);
+        setTimeout(recenterCheongdam, 180);
         setStatus("ready");
       })
       .catch(() => {

@@ -300,10 +300,15 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
       if (matched.price !== null) step.updated += 1;
       else step.noTrade += 1;
 
+      // 최근 1년 API에서 거래가 없더라도 기존에 저장된 유효 실거래가를 null로 덮어쓰지 않습니다.
+      if (matched.price === null) continue;
+      const isNewer =
+        !h.recent_deal_date ||
+        (matched.date !== null && matched.date >= h.recent_deal_date);
       const same =
         (h.recent_price === null ? null : Number(h.recent_price)) === matched.price &&
         h.recent_deal_date === matched.date;
-      if (!same) {
+      if (isNewer && !same) {
         updates.push({ id: h.id, recent_price: matched.price, recent_deal_date: matched.date });
       }
     }
