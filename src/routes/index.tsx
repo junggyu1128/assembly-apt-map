@@ -20,7 +20,7 @@ interface HomeSearch {
   /** 기준 범위: 기본값은 현직(최신 대수), 'all'이면 역대 전체 포함 */
   scope?: "all";
   /** 지도 필터: 보유중만 / 퇴직 시 보유 */
-  show?: "held" | "retired";
+  show?: "held" | "sold" | "retired";
   /** 지도 필터: 정당 */
   party?: string;
   /** 공유 링크로 바로 열 아파트 ID */
@@ -40,7 +40,7 @@ export const Route = createFileRoute("/")({
     return {
       ...(tab === "members" || tab === "stats" ? { tab } : {}),
       ...(scope === "all" ? { scope } : {}),
-      ...(show === "held" || show === "retired" ? { show } : {}),
+      ...(show === "held" || show === "sold" || show === "retired" ? { show } : {}),
       ...(typeof party === "string" && party !== "" ? { party } : {}),
       ...(typeof apt === "string" && apt !== "" ? { apt } : {}),
       ...(typeof member === "string" && member !== "" ? { member } : {}),
@@ -88,7 +88,7 @@ function Index() {
   }, [apt, data, rawData]);
 
   const filter = useMemo<MapFilterState>(() => {
-    const status = show === "held" ? "보유" : show === "retired" ? "퇴직 시 보유" : undefined;
+    const status = show === "held" ? "보유" : show === "sold" ? "매도" : show === "retired" ? "퇴직 시 보유" : undefined;
     return {
       scope: scope === "all" ? "all" : "current",
       ...(status ? { status } : {}),

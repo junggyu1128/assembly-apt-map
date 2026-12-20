@@ -34,9 +34,11 @@ export function MapFilterChips({ data, filter, onChange }: MapFilterChipsProps) 
       ...(merged.scope === "all" ? { scope: "all" as const } : {}),
       ...(merged.status === "보유"
         ? { show: "held" as const }
-        : merged.status === "퇴직 시 보유"
-          ? { show: "retired" as const }
-          : {}),
+        : merged.status === "매도"
+          ? { show: "sold" as const }
+          : merged.status === "퇴직 시 보유"
+            ? { show: "retired" as const }
+            : {}),
       ...(merged.party ? { party: merged.party } : {}),
     };
     setOpenMenu(null);
@@ -167,7 +169,7 @@ export function MapFilterChips({ data, filter, onChange }: MapFilterChipsProps) 
               {!filter.status && <span className="text-[10px]">●</span>}
             </button>
             <div className="my-1 h-px bg-border" />
-            {(["보유", "퇴직 시 보유"] as HoldingStatus[]).map((st) => {
+            {(["보유", "매도", "퇴직 시 보유"] as HoldingStatus[]).map((st) => {
               const selected = filter.status === st;
               return (
                 <button
@@ -181,7 +183,7 @@ export function MapFilterChips({ data, filter, onChange }: MapFilterChipsProps) 
                       : "text-foreground hover:bg-accent"
                   }`}
                 >
-                  <span>{st === "보유" ? "보유중" : "퇴직 시 보유"}</span>
+                  <span>{st === "보유" ? "보유중" : st === "매도" ? "매도완료" : "퇴직 시 보유"}</span>
                   {selected && <span className="text-[10px]">●</span>}
                 </button>
               );

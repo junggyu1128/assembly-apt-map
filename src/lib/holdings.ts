@@ -192,10 +192,13 @@ export function normalizeDataset(data: Dataset): Dataset {
     }
   }
 
-  // 최종 상태가 '매도'인 자산은 서비스 취지에 따라 전부 제외합니다.
+  // 매도 내역을 포함해 최종 상태 기준으로 정규화합니다.
   const activeOnlyHoldings: Holding[] = [];
   for (const h of latestByMemberApt.values()) {
-    if ((h.status as string) === "매도") continue;
+    if (h.status === "매도") {
+      activeOnlyHoldings.push(h);
+      continue;
+    }
     const member = memberMap.get(h.memberId);
     if (!member || isCurrentMember(member, currentTerm)) {
       activeOnlyHoldings.push({ ...h, status: "보유" });
@@ -297,6 +300,12 @@ export function bubblePrice(data: Dataset, apartmentId: string): string {
   if (!latest) return "-";
   const py = formatPyeong(latest.area);
   return py ? `${formatPrice(latest.price)} · ${py}` : formatPrice(latest.price);
+}
+
+export function isApartmentSoldOut(data: Dataset, apartmentId: string): boolean {
+  const list = data.holdings.filter((h) => h.apartmentId === apartmentId);
+  if (list.length === 0) return false;
+  return list.every((h) => h.status === "매도");
 }
 
 export function holdingValuation(

@@ -1,4 +1,4 @@
-export type HoldingStatus = "보유" | "퇴직 시 보유";
+export type HoldingStatus = "보유" | "매도" | "퇴직 시 보유";
 
 export interface Apartment {
   id: string;
