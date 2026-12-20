@@ -16,6 +16,8 @@ export interface Member {
   party: string;
   /** 국회 대수 (예: [21, 22]) */
   terms: number[];
+  /** 프로필 사진 URL (member.id 기준 1:1 매핑) */
+  photoUrl?: string | null;
 }
 
 export interface Holding {

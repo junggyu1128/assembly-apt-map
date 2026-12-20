@@ -21,7 +21,7 @@ async function readAll<T>(
 export async function fetchDataset(): Promise<Dataset> {
   const [members, apartments, holdings] = await Promise.all([
     readAll((from, to) =>
-      supabase.from("members").select("id, name, party, terms").order("name").order("id").range(from, to),
+      supabase.from("members").select("id, name, party, terms, photo_url").order("name").order("id").range(from, to),
     ),
     readAll((from, to) =>
       supabase.from("apartments").select("id, name, address, lat, lng").order("name").order("id").range(from, to),
@@ -37,7 +37,13 @@ export async function fetchDataset(): Promise<Dataset> {
   ]);
 
   return {
-    members,
+    members: members.map((m) => ({
+      id: m.id,
+      name: m.name,
+      party: m.party,
+      terms: m.terms,
+      photoUrl: (m as { photo_url?: string | null }).photo_url ?? null,
+    })),
     apartments,
     holdings: holdings.map((h) => ({
       id: h.id,

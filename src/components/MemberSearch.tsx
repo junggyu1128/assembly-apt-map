@@ -13,6 +13,7 @@ import {
   searchMembers,
   termList,
 } from "@/lib/holdings";
+import { MemberAvatar } from "@/components/MemberAvatar";
 import { ShareButton } from "@/components/ShareButton";
 import { StatusBadge } from "@/components/StatusBadge";
 
@@ -101,8 +102,15 @@ export function MemberSearch({ data, initialQuery = "" }: MemberSearchProps) {
           return (
             <article key={member.id} className="rounded-xl border bg-card p-4 shadow-sm">
               <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <h2 className="text-base font-bold text-foreground">{member.name}</h2>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <MemberAvatar
+                    name={member.name}
+                    party={member.party}
+                    photoUrl={member.photoUrl}
+                    size="md"
+                  />
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+                    <h2 className="text-base font-bold text-foreground">{member.name}</h2>
                   <span className="rounded bg-secondary px-1.5 py-0.5 text-xs font-medium text-secondary-foreground">
                     {member.party}
                   </span>
@@ -112,6 +120,7 @@ export function MemberSearch({ data, initialQuery = "" }: MemberSearchProps) {
                       전직
                     </span>
                   )}
+                  </div>
                 </div>
                 <ShareButton
                   title={`${member.name} 의원 보유 아파트 | 정치인따라강남가자`}

@@ -1,5 +1,6 @@
 import { Building2, TrendingUp, Users } from "lucide-react";
 import { useMemo, useState } from "react";
+import { MemberAvatar } from "@/components/MemberAvatar";
 import type { Dataset } from "@/data/holdings";
 import {
   computeDashboardStats,
@@ -161,7 +162,7 @@ export function StatsDashboard({
                   <button
                     type="button"
                     onClick={() => onSelectMember(item.member.name)}
-                    className="grid w-full grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-2 py-2.5 text-left transition-colors hover:bg-accent/50"
+                    className="grid w-full grid-cols-[20px_32px_minmax(0,1fr)_auto] items-center gap-2 py-2.5 text-left transition-colors hover:bg-accent/50"
                   >
                     <span
                       className={`text-xs font-extrabold ${
@@ -170,6 +171,12 @@ export function StatsDashboard({
                     >
                       {idx + 1}
                     </span>
+                    <MemberAvatar
+                      name={item.member.name}
+                      party={item.member.party}
+                      photoUrl={item.member.photoUrl}
+                      size="sm"
+                    />
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
                         <span className="font-bold text-foreground">{item.member.name}</span>
@@ -264,9 +271,15 @@ export function StatsDashboard({
                   <button
                     type="button"
                     onClick={() => onSelectMember(item.member.name)}
-                    className="grid w-full grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-2 py-2.5 text-left transition-colors hover:bg-accent/50"
+                    className="grid w-full grid-cols-[20px_32px_minmax(0,1fr)_auto] items-center gap-2 py-2.5 text-left transition-colors hover:bg-accent/50"
                   >
                     <span className="text-xs font-extrabold text-muted-foreground">{idx + 1}</span>
+                    <MemberAvatar
+                      name={item.member.name}
+                      party={item.member.party}
+                      photoUrl={item.member.photoUrl}
+                      size="sm"
+                    />
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
                         <span className="font-bold text-foreground">{item.member.name}</span>

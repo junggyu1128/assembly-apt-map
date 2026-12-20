@@ -183,6 +183,7 @@ export type Database = {
           id: string
           name: string
           party: string
+          photo_url: string | null
           terms: number[]
           updated_at: string
         }
@@ -192,6 +193,7 @@ export type Database = {
           id?: string
           name: string
           party?: string
+          photo_url?: string | null
           terms?: number[]
           updated_at?: string
         }
@@ -200,6 +202,7 @@ export type Database = {
           id?: string
           name?: string
           party?: string
+          photo_url?: string | null
           terms?: number[]
           updated_at?: string
         }
