@@ -31,7 +31,7 @@ export const CSV_COLUMNS = [
   "전용면적",
   "소유형태",
   "상태",
-  "신고가액",
+  "취득가액",
   "기준일",
   "위도",
   "경도",
@@ -45,8 +45,8 @@ const ALIASES: Record<string, Column> = {
   의원: "의원명",
   아파트: "아파트명",
   면적: "전용면적",
-  가격: "신고가액",
-  가액: "신고가액",
+  가격: "취득가액",
+  가액: "취득가액",
   기준일자: "기준일",
 };
 
@@ -209,8 +209,8 @@ export function parseImportTable(cells: string[][]): ImportParseResult {
       problems.push("상태는 보유, 매도, 퇴직 시 보유만 가능합니다");
     }
 
-    const price = parsePrice(get("신고가액"));
-    if (price === null) problems.push("신고가액은 억 단위로 적어 주세요 (예: 24 또는 18.5억)");
+    const price = parsePrice(get("취득가액"));
+    if (price === null) problems.push("취득가액은 억 단위로 적어 주세요 (예: 24 또는 18.5억)");
 
     const date = parseDate(get("기준일"));
     if (date === null) problems.push("기준일은 2026-03-27 형식으로 적어 주세요");

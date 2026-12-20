@@ -10,13 +10,13 @@ import {
 } from "@/lib/holdings";
 import { sampleData as d } from "./fixtures";
 
-describe("신고가액 표시", () => {
+describe("취득가액 표시", () => {
   it("억 단위로 표시한다", () => {
     expect(formatPrice(24)).toBe("24억");
     expect(formatPrice(18.5)).toBe("18.5억");
   });
 
-  it("말풍선에는 아파트의 최근 신고가액이 나온다", () => {
+  it("말풍선에는 아파트의 최근 취득가액이 나온다", () => {
     expect(bubblePrice(d, "banpo-xi")).toBe("24억");
     expect(bubblePrice(d, "mapo-raemian-prugio")).toBe("18.5억");
   });

@@ -265,7 +265,7 @@ export function StatsDashboard({
                         {formatPrice(item.displayPriceEok)}
                       </p>
                       <p className="text-[10px] text-muted-foreground">
-                        {item.isRecentTrade ? "최근 실거래" : "신고가"}
+                        {item.isRecentTrade ? "최근 실거래" : "취득가"}
                       </p>
                     </div>
                   </button>

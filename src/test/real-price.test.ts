@@ -71,7 +71,7 @@ describe("화면에 보이는 가격", () => {
     expect(formatManwon(395000)).toBe("39.5억");
     expect(formatManwon(240000)).toBe("24억");
   });
-  it("말풍선은 최근 실거래가를 먼저, 없으면 신고가액을 보여준다", () => {
+  it("말풍선은 최근 실거래가를 먼저, 없으면 취득가액을 보여준다", () => {
     const data = {
       ...sampleData,
       holdings: sampleData.holdings.map((h) =>

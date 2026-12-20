@@ -3,7 +3,7 @@ import { CSV_TEMPLATE, decodeCsv, parseImport, parsePrice } from "@/lib/csv-impo
 import { planImport } from "@/lib/import-holdings";
 import { sampleData } from "./fixtures";
 
-const HEADER = "의원명,정당,대수,아파트명,주소,전용면적,소유형태,상태,신고가액,기준일,위도,경도";
+const HEADER = "의원명,정당,대수,아파트명,주소,전용면적,소유형태,상태,취득가액,기준일,위도,경도";
 
 describe("CSV 업로드", () => {
   it("처음 주신 샘플 형식의 한 줄을 내역 1건으로 읽는다", () => {
@@ -28,7 +28,7 @@ describe("CSV 업로드", () => {
     });
   });
 
-  it("신고가액을 억 단위로 읽는다", () => {
+  it("취득가액을 억 단위로 읽는다", () => {
     expect(parsePrice("24")).toBe(24);
     expect(parsePrice("18.5억")).toBe(18.5);
     expect(parsePrice("24억 5,000만")).toBe(24.5);

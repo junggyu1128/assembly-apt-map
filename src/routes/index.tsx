@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ApartmentSheet } from "@/components/ApartmentSheet";
 import { KakaoMap } from "@/components/KakaoMap";
 import { MapFilterChips } from "@/components/MapFilterChips";
+import { MapSearchAndPriceBar, type PriceFilterRange } from "@/components/MapSearchAndPriceBar";
 import { MemberSearch } from "@/components/MemberSearch";
 import { NoticeDialog } from "@/components/NoticeDialog";
 import { StatsDashboard } from "@/components/StatsDashboard";
@@ -66,6 +67,7 @@ function Index() {
   const isMap = activeTab === "map";
 
   const [selectedId, setSelectedId] = useState<string | null>(apt ?? null);
+  const [priceRange, setPriceRange] = useState<PriceFilterRange>({});
   const { data: rawData, isError, refetch } = useQuery(datasetQuery);
 
   // 동일 단지 통합 + 중복 제거 + 매도 내역 제외 + 전직 의원 퇴직 시 보유 정규화
@@ -96,7 +98,21 @@ function Index() {
     };
   }, [scope, show, party]);
 
-  const shown = useMemo(() => (data ? filterApartments(data, filter) : []), [data, filter]);
+  const shown = useMemo(() => {
+    if (!data) return [];
+    const baseList = filterApartments(data, filter);
+    if (priceRange.minEok === undefined && priceRange.maxEok === undefined) return baseList;
+    return baseList.filter((a) => {
+      const aptHoldings = data.holdings.filter((h) => h.apartmentId === a.id);
+      const latest = aptHoldings[0];
+      const eok = latest?.recentPrice !== null && latest?.recentPrice !== undefined
+        ? latest.recentPrice / 10000
+        : (latest?.price ?? 0);
+      if (priceRange.minEok !== undefined && eok < priceRange.minEok) return false;
+      if (priceRange.maxEok !== undefined && eok > priceRange.maxEok) return false;
+      return true;
+    });
+  }, [data, filter, priceRange]);
   const filterSearch = {
     ...(scope ? { scope } : {}),
     ...(show ? { show } : {}),
@@ -131,6 +147,14 @@ function Index() {
             <>
               <div className={isMap ? "flex h-full flex-col" : "hidden"}>
                 <MapFilterChips data={data} filter={filter} onChange={() => setSelectedId(null)} />
+                <MapSearchAndPriceBar
+                  data={data}
+                  apartments={data.apartments}
+                  priceRange={priceRange}
+                  onPriceRangeChange={setPriceRange}
+                  onSelectApartment={(id) => setSelectedId(id)}
+                  onFocusLocation={() => {}}
+                />
                 <div className="relative min-h-0 flex-1 overflow-hidden">
                   <KakaoMap
                     data={data}

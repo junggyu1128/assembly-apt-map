@@ -184,12 +184,12 @@ export function ApartmentPriceChart({ apartment, holdings }: ApartmentPriceChart
   }, [filteredTrades, filteredHoldings]);
 
   return (
-    <section aria-label="실거래가 추이 및 의원 신고가 비교" className="mt-4 rounded-xl border bg-background p-4">
+    <section aria-label="실거래가 추이 및 의원 취득가 비교" className="mt-4 rounded-xl border bg-background p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-sm font-bold text-foreground">실거래가 추이 · 의원 신고가 비교</h3>
+          <h3 className="text-sm font-bold text-foreground">실거래가 추이 · 의원 취득가 비교</h3>
           <p className="text-[11px] text-muted-foreground">
-            최근 20년 국토부 실거래가(파란선)와 국회의원 보유 신고가
+            최근 20년 국토부 실거래가(파란선)와 국회의원 보유 취득가
           </p>
         </div>
 
@@ -221,7 +221,7 @@ export function ApartmentPriceChart({ apartment, holdings }: ApartmentPriceChart
         </span>
         <span className="inline-flex items-center gap-1">
           <span className="inline-block size-2.5 rounded-full bg-emerald-600" />
-          의원 보유 신고가
+          의원 보유 취득가
         </span>
       </div>
 
@@ -315,7 +315,7 @@ export function ApartmentPriceChart({ apartment, holdings }: ApartmentPriceChart
       )}
       {!isPending && filteredTrades.length === 0 && (
         <p className="mt-1.5 text-[11px] text-muted-foreground">
-          * 국토부 실거래가 매칭 내역이 없어 의원 신고가 기준으로 표시됩니다.
+          * 국토부 실거래가 매칭 내역이 없어 의원 취득가 기준으로 표시됩니다.
         </p>
       )}
     </section>
