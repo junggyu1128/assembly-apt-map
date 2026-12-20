@@ -1,14 +1,5 @@
 import { Building2, TrendingUp, Users } from "lucide-react";
 import { useMemo, useState } from "react";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import type { Dataset } from "@/data/holdings";
 import {
   computeDashboardStats,
@@ -60,42 +51,29 @@ export function StatsDashboard({
         </p>
 
         {stats.partyStats.length > 0 && (
-          <div className="mt-3 h-44 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={stats.partyStats}
-                layout="vertical"
-                margin={{ top: 4, right: 16, left: 4, bottom: 4 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="var(--border)" />
-                <XAxis
-                  type="number"
-                  tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
-                  unit="채"
-                />
-                <YAxis
-                  type="category"
-                  dataKey="party"
-                  width={76}
-                  tick={{ fontSize: 11, fontWeight: 600, fill: "var(--foreground)" }}
-                />
-                <Tooltip
-                  formatter={(value: unknown) => [`${value}채`, "보유 아파트"]}
-                  contentStyle={{
-                    borderRadius: "8px",
-                    fontSize: "12px",
-                    borderColor: "var(--border)",
-                  }}
-                />
-                <Bar
-                  dataKey="activeHoldingsCount"
-                  fill="var(--primary)"
-                  radius={[0, 6, 6, 0]}
-                  barSize={18}
-                  isAnimationActive={false}
-                />
-              </BarChart>
-            </ResponsiveContainer>
+          <div className="mt-3 space-y-2 rounded-lg border bg-background/60 p-3">
+            {(() => {
+              const maxCount = Math.max(1, ...stats.partyStats.map((x) => x.activeHoldingsCount));
+              return stats.partyStats.map((p) => {
+                const pct = Math.max(2, Math.round((p.activeHoldingsCount / maxCount) * 100));
+                return (
+                  <div key={p.party} className="grid grid-cols-[88px_minmax(0,1fr)_44px] items-center gap-2 text-xs">
+                    <span className="truncate font-semibold text-foreground" title={p.party}>
+                      {p.party}
+                    </span>
+                    <div className="h-4 w-full overflow-hidden rounded-full bg-muted">
+                      <div
+                        className="h-full rounded-full bg-primary transition-all duration-300"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                    <span className="text-right font-bold text-primary">
+                      {p.activeHoldingsCount}채
+                    </span>
+                  </div>
+                );
+              });
+            })()}
           </div>
         )}
 
@@ -265,7 +243,7 @@ export function StatsDashboard({
                         {formatPrice(item.displayPriceEok)}
                       </p>
                       <p className="text-[10px] text-muted-foreground">
-                        {item.isRecentTrade ? "최근 실거래" : "취득가"}
+                        {item.isRecentTrade ? "최근 실거래" : "신고가"}
                       </p>
                     </div>
                   </button>
