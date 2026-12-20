@@ -452,18 +452,22 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect }: KakaoMa
     for (const [id, { overlay }] of bubblesRef.current) overlay.setMap(ids.has(id) ? map : null);
   }, [shown, status]);
 
-  // 선택된 말풍선 강조 + 지도 이동
+  // 선택된 말풍선 강조 + 지도 이동 (선택 해제 시에는 현재 위치 유지)
+  const prevSelectedRef = useRef<string | null>(null);
   useEffect(() => {
     for (const [id, { el, overlay }] of bubblesRef.current) {
       const selected = id === selectedId;
       el.dataset["selected"] = String(selected);
       overlay.setZIndex(selected ? 10 : 1);
+      el.style.transform = selected ? "scale(1.08)" : "scale(1)";
+      el.style.borderColor = selected ? "#0f766e" : "rgba(15, 23, 42, 0.12)";
     }
     const target = selectedId ? bubblesRef.current.get(selectedId) : undefined;
     const kakao = kakaoRef.current;
-    if (target && kakao && mapRef.current) {
+    if (selectedId && selectedId !== prevSelectedRef.current && target && kakao && mapRef.current) {
       mapRef.current.panTo(new kakao.maps.LatLng(target.lat, target.lng));
     }
+    prevSelectedRef.current = selectedId;
   }, [selectedId, status, data]);
 
   // 탭 전환으로 다시 보일 때 지도 크기 재계산
@@ -472,8 +476,12 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect }: KakaoMa
   }, [visible]);
 
   return (
-    <div className="relative h-full w-full bg-muted">
-      <div ref={containerRef} className="h-full w-full" aria-label="국회의원 보유 아파트 지도" />
+    <div className="relative h-full w-full bg-neutral-100">
+      <div
+        ref={containerRef}
+        className="h-full w-full brightness-105 contrast-[1.03] saturate-[0.95]"
+        aria-label="국회의원 보유 아파트 지도"
+      />
 
       {status === "loading" && (
         <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
@@ -546,14 +554,30 @@ function createBubble(
   el.className = "price-bubble";
   if (isMuted) el.dataset["sold"] = "true";
   el.setAttribute("aria-label", `${apt.name} ${priceText} 상세 보기`);
+  // 모바일/데스크톱 말풍선 크기를 약 2/3 수준으로 축소해 가독성과 여백 확보
+  el.style.padding = "3px 6px";
+  el.style.borderRadius = "7px";
+  el.style.gap = "1px";
+  el.style.lineHeight = "1.15";
+  el.style.boxShadow = "0 2px 6px rgba(15, 23, 42, 0.14)";
+  el.style.border = "1px solid rgba(15, 23, 42, 0.12)";
+  el.style.background = isMuted ? "rgba(241, 245, 249, 0.96)" : "rgba(255, 255, 255, 0.98)";
 
   const name = document.createElement("span");
   name.className = "price-bubble-name";
   name.textContent = formatBubbleApartmentName(apt.name, apt.address);
+  name.style.fontSize = "9px";
+  name.style.fontWeight = "600";
+  name.style.maxWidth = "78px";
+  name.style.overflow = "hidden";
+  name.style.textOverflow = "ellipsis";
+  name.style.whiteSpace = "nowrap";
 
   const price = document.createElement("span");
   price.className = "price-bubble-price";
   price.textContent = priceText;
+  price.style.fontSize = "10px";
+  price.style.fontWeight = "800";
 
   el.append(name, price);
   el.addEventListener("click", (event) => {
