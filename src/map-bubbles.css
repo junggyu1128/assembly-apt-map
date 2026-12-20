@@ -1,0 +1,23 @@
+/* 모바일 지도 밝기 보정 및 말풍선 2/3 축소 스타일 */
+.kakao-map-brighten,
+.kakao-map-brighten > div {
+  filter: brightness(1.06) contrast(1.03) saturate(0.95);
+}
+
+.price-bubble {
+  padding: 3px 6px !important;
+  border-radius: 7px !important;
+  gap: 1px !important;
+  line-height: 1.15 !important;
+  font-size: 9.5px !important;
+}
+
+.price-bubble-name {
+  font-size: 9px !important;
+  font-weight: 600 !important;
+}
+
+.price-bubble-price {
+  font-size: 10px !important;
+  font-weight: 800 !important;
+}
