@@ -37,8 +37,14 @@ export function ApartmentSheet({ data, apartmentId, onClose }: ApartmentSheetPro
   const currentTerm = latestAssemblyTerm(data);
   const open = apartment !== undefined;
 
-  const { data: chartCacheMap } = useQuery(chartCacheQuery);
-  const preloadedTrades = apartment ? chartCacheMap?.get(apartment.id) : undefined;
+  const { data: chartCacheMap, isSuccess: isCacheReady } = useQuery(chartCacheQuery);
+  const preloadedTrades = useMemo(() => {
+    if (!apartment || !chartCacheMap) return undefined;
+    const ids = apartment.mergedIds?.length ? apartment.mergedIds : [apartment.id];
+    const combined = ids.flatMap((id) => chartCacheMap.get(id) ?? []);
+    if (combined.length === 0) return undefined;
+    return combined.sort((a, b) => a.date.localeCompare(b.date));
+  }, [chartCacheMap, apartment]);
   const hasPreloaded = Boolean(preloadedTrades && preloadedTrades.length > 0);
 
   const runFetch = useServerFn(fetchApartmentTradeHistory);
@@ -52,7 +58,7 @@ export function ApartmentSheet({ data, apartmentId, onClose }: ApartmentSheetPro
           address: apartment!.address,
         },
       }),
-    enabled: Boolean(apartment) && !hasPreloaded,
+    enabled: Boolean(apartment) && isCacheReady && !hasPreloaded,
     staleTime: 1000 * 60 * 60 * 6,
   });
 

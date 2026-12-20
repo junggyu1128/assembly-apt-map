@@ -70,7 +70,7 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
 
     const codes = [...districts.keys()].sort();
     step.totalDistricts = codes.length;
-    const months = recentMonths(new Date());
+    const fullYearMonths = recentMonths(new Date(), 12);
     const targetCodes = codes.slice(data.cursor, data.cursor + DISTRICTS_PER_CALL);
 
     if (targetCodes.length === 0) {
@@ -78,8 +78,39 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
       return step;
     }
 
+    // 증분 업데이트: 각 시·군·구 단지들의 DB 내 가장 최근 거래월(YYYYMM)을 조회해
+    // 이미 수집된 과거 월은 건너뛰고 마지막 업데이트 월 ~ 현재 월까지만 빠르게 조회합니다.
+    const targetAptIds = targetCodes.flatMap((c) => (districts.get(c) ?? []).map((a) => a.id));
+    const latestYmByCode = new Map<string, string>();
+    if (targetAptIds.length > 0) {
+      const aptIdToCode = new Map<string, string>();
+      for (const c of targetCodes) {
+        for (const a of districts.get(c) ?? []) aptIdToCode.set(a.id, c);
+      }
+      const { data: latestRows } = await supabase
+        .from("apartment_trades")
+        .select("apartment_id, deal_date")
+        .in("apartment_id", targetAptIds)
+        .order("deal_date", { ascending: false })
+        .limit(500);
+      if (latestRows) {
+        for (const r of latestRows) {
+          const c = aptIdToCode.get(r.apartment_id);
+          if (!c || !r.deal_date) continue;
+          const ym = String(r.deal_date).replace(/-/g, "").slice(0, 6);
+          const prev = latestYmByCode.get(c);
+          if (!prev || ym > prev) latestYmByCode.set(c, ym);
+        }
+      }
+    }
+
     const districtTradesResults: { code: string; trades: Trade[]; error: string | null }[] = [];
     for (const code of targetCodes) {
+      const lastYm = latestYmByCode.get(code);
+      // 이미 최근 데이터가 있으면 마지막 거래월~현재월만(최소 2개월, 최대 12개월), 없으면 1년(12개월) 전체 조회
+      const months = lastYm
+        ? fullYearMonths.filter((ym, idx) => idx < 2 || ym >= lastYm)
+        : fullYearMonths;
       try {
         const trades: Trade[] = [];
         for (let i = 0; i < months.length; i++) {

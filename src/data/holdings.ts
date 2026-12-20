@@ -6,6 +6,8 @@ export interface Apartment {
   address: string;
   lat: number;
   lng: number;
+  /** 병합된 원본 아파트 ID 목록 (차트 캐시 즉시 조회용) */
+  mergedIds?: string[];
 }
 
 export interface Member {

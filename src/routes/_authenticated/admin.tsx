@@ -244,8 +244,7 @@ function RecentPriceUpdate() {
         <div className="min-w-0">
           <h2 className="text-base font-bold text-foreground">최근 실거래가</h2>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            국토교통부 자료에서 최근 3개월 거래를 찾아, 아파트명과 전용면적이 가장 비슷한 최신 거래금액을
-            저장합니다.
+            국토교통부 자료에서 최근 1년 거래를 찾아 저장합니다. 이미 수집된 지역은 마지막 업데이트 이후 기간만 증분 조회해 빠르게 갱신합니다.
           </p>
         </div>
         <button
@@ -272,7 +271,7 @@ function RecentPriceUpdate() {
         <div className="mt-3 space-y-2">
           <p role="status" className="text-sm font-semibold text-foreground">
             {update.data.updated}건의 실거래가를 저장했습니다.
-            {update.data.noTrade > 0 && ` 최근 3개월 거래가 없는 내역 ${update.data.noTrade}건.`}
+            {update.data.noTrade > 0 && ` 최근 1년 거래가 없는 내역 ${update.data.noTrade}건.`}
           </p>
           {update.data.unknownAddresses.length > 0 && (
             <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">

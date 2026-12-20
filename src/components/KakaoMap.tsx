@@ -81,7 +81,21 @@ let sdkPromise: Promise<KakaoNamespace> | undefined;
 function isGenericApartmentName(name: string): boolean {
   const trimmed = name.trim();
   if (!trimmed) return true;
-  return /^(?:미기재|[가-힣0-9]+(?:동|리))\s*아파트$/u.test(trimmed);
+  // 1) 미기재, 동/읍/면/리 + 아파트 (예: 부림동 아파트, 별양동 아파트)
+  if (/^(?:미기재|[가-힣0-9]+(?:동[0-9]*가?|읍|면|리))\s*(?:아파트)?$/u.test(trimmed)) return true;
+  // 2) 순수 지번/번지 형태 (예: 241-12, 산12-3, 86, 241-12번지)
+  if (/^(?:산?\s*\d+(?:-\d+)?(?:번지)?)$/u.test(trimmed)) return true;
+  // 3) 동명 + 지번만 있는 형태 (예: 서빙고동 241-12, 한남동 123)
+  if (/^[가-힣0-9]+(?:동[0-9]*가?|읍|면|리)\s+산?\d+(?:-\d+)?(?:번지)?$/u.test(trimmed)) return true;
+  // 4) 주민센터·관공서 등 명백히 아파트가 아닌 명칭
+  if (/(?:주민센터|행정복지센터|동사무소|면사무소|읍사무소|구청|시청|군청)$/u.test(trimmed)) return true;
+  return false;
+}
+
+function isNonApartmentPlace(placeName: string): boolean {
+  return /(?:주민센터|행정복지센터|동사무소|면사무소|읍사무소|구청|시청|군청|파출소|지구대|우체국|보건소|초등학교|중학교|고등학교|어린이집|유치원|교회|성당|사찰|은행|병원|의원|약국|주유소|주차장)$/u.test(
+    placeName.trim(),
+  );
 }
 
 function simplifiedComplexName(name: string): string {
@@ -177,32 +191,42 @@ export async function resolveApartmentFromAddress(
     return coords ? { name: null, ...coords } : null;
   }
 
-  // 주소 기반 키워드("주소 아파트")로 실제 아파트 단지명 매칭 시도
+  // 주소 + (지번이 이름에 있으면 포함) 기반으로 실제 아파트 단지만 엄격하게 검색 (주민센터 등 관공서 제외)
   const { gu, dong } = extractRegionTokens(cleanAddr);
+  const queryBase =
+    cleanName && /\d+/.test(cleanName) && !cleanAddr.includes(cleanName)
+      ? `${cleanAddr} ${cleanName}`
+      : cleanAddr;
+
   const found = await new Promise<{ name: string; lat: number; lng: number } | null>((resolve) => {
     new kakao.maps.services.Places().keywordSearch(
-      `${cleanAddr} 아파트`,
+      `${queryBase} 아파트`,
       (result, status) => {
         if (status !== kakao.maps.services.Status.OK || result.length === 0) return resolve(null);
-        const inRegion = result.filter((item) => {
+        const valid = result.filter((item) => !isNonApartmentPlace(item.place_name));
+        const inRegion = valid.filter((item) => {
           const full = `${item.address_name} ${item.road_address_name}`;
           if (gu && !full.includes(gu)) return false;
           if (dong && !full.includes(dong)) return false;
           return true;
         });
-        const best = inRegion[0] ?? result[0];
+        const pool = inRegion.length > 0 ? inRegion : valid;
+        const best =
+          pool.find((item) => item.category_group_code === "AT4") ??
+          pool.find((item) => /아파트|자이|래미안|푸르지오|힐스테이트|아이파크|더샵|롯데캐슬|e편한세상|편한세상|위브|센트레빌|파크|타운|빌리지|맨션|하이츠/u.test(item.place_name)) ??
+          pool[0];
         if (!best) return resolve(null);
         const lat = Number(best.y);
         const lng = Number(best.x);
         if (!isFinite(lat) || !isFinite(lng)) return resolve(null);
         resolve({ name: best.place_name.trim(), lat, lng });
       },
-      { size: 5 },
+      { size: 10 },
     );
   });
   if (found) return found;
 
-  const fallback = await searchRawAddress(kakao, cleanAddr);
+  const fallback = await searchRawAddress(kakao, queryBase);
   return fallback ? { name: null, ...fallback } : null;
 }
 
@@ -332,7 +356,12 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect }: KakaoMa
         };
 
         const koreaApts = data.apartments.filter(
-          (a) => a.lat >= 33.0 && a.lat <= 38.65 && a.lng >= 124.5 && a.lng <= 131.0,
+          (a) =>
+            a.lat >= 33.0 &&
+            a.lat <= 38.65 &&
+            a.lng >= 124.5 &&
+            a.lng <= 131.0 &&
+            !isGenericApartmentName(a.name),
         );
         const bounds = new kakao.maps.LatLngBounds();
         const displayCoords = spreadOverlappingCoords(koreaApts);

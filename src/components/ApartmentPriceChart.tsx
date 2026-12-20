@@ -47,8 +47,14 @@ function formatShortYearMonth(ts: number): string {
 export function ApartmentPriceChart({ apartment, holdings }: ApartmentPriceChartProps) {
   const runFetch = useServerFn(fetchApartmentTradeHistory);
 
-  const { data: chartCacheMap } = useQuery(chartCacheQuery);
-  const preloadedTrades = chartCacheMap?.get(apartment.id);
+  const { data: chartCacheMap, isSuccess: isCacheReady } = useQuery(chartCacheQuery);
+  const preloadedTrades = useMemo(() => {
+    if (!chartCacheMap) return undefined;
+    const ids = apartment.mergedIds?.length ? apartment.mergedIds : [apartment.id];
+    const combined = ids.flatMap((id) => chartCacheMap.get(id) ?? []);
+    if (combined.length === 0) return undefined;
+    return combined.sort((a, b) => a.date.localeCompare(b.date));
+  }, [chartCacheMap, apartment.id, apartment.mergedIds]);
   const hasPreloaded = Boolean(preloadedTrades && preloadedTrades.length > 0);
 
   const { data, isPending: isFallbackPending } = useQuery({
@@ -61,7 +67,7 @@ export function ApartmentPriceChart({ apartment, holdings }: ApartmentPriceChart
           address: apartment.address,
         },
       }),
-    enabled: !hasPreloaded,
+    enabled: isCacheReady && !hasPreloaded,
     staleTime: 1000 * 60 * 60 * 6,
   });
 

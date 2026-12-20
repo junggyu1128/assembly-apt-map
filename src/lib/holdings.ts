@@ -317,9 +317,7 @@ export function normalizeDataset(data: Dataset): Dataset {
       party: resolveMemberParty(m),
     }));
 
-  const resolvedApartments = mergedApts
-    .filter((a) => validAptIds.has(a.id))
-    .map(({ mergedIds: _omit, ...apt }) => apt);
+  const resolvedApartments = mergedApts.filter((a) => validAptIds.has(a.id));
 
   return {
     apartments: resolvedApartments,
