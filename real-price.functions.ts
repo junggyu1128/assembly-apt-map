@@ -2,7 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { LAWD_CODES } from "./lawd-codes.server";
-import { filterComplexTrades, lawdCode, pickRecentTrade, recentMonths, TradeApiError, type Trade } from "./real-price";
+import { recentMonths, TradeApiError, type Trade } from "./real-price";
+import { filterComplexTradesEnhanced, pickRecentTradeEnhanced, resolveLawdCode } from "./real-price-matcher";
 import { fetchMonthTrades } from "./real-price.server";
 
 // 속도 최적화: 호출당 8개 지역 처리 + 국토부 API 동시성 5 워커 풀 + 429 자동 백오프 재시도
@@ -78,7 +79,7 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
         .range(from, from + PAGE - 1);
       if (error) return { ...step, error: "아파트 목록을 읽지 못했습니다." };
       for (const a of rows) {
-        const code = lawdCode(a.address, LAWD_CODES);
+        const code = resolveLawdCode(a.address, LAWD_CODES);
         if (!code) {
           if (data.cursor === 0 && step.unknownAddresses.length < 30) {
             step.unknownAddresses.push(`${a.name} (${a.address})`);
@@ -202,7 +203,7 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
     for (const apt of activeApts) {
       const code = aptIdToCode.get(apt.id) ?? "";
       const trades = tradesByCode.get(code) ?? [];
-      const complexTrades = filterComplexTrades(trades, apt.name, apt.address);
+      const complexTrades = filterComplexTradesEnhanced(trades, apt.name, apt.address);
       for (const t of complexTrades) {
         newTradeRows.push({
           apartment_id: apt.id,
@@ -287,7 +288,7 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
       if (!matched) {
         const code = aptIdToCode.get(h.apartment_id) ?? "";
         const trades = tradesByCode.get(code) ?? [];
-        const trade = pickRecentTrade(
+        const trade = pickRecentTradeEnhanced(
           trades,
           aptNames.get(h.apartment_id) ?? "",
           Number(h.area),

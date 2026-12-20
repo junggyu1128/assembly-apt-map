@@ -80,17 +80,21 @@ declare global {
 
 let sdkPromise: Promise<KakaoNamespace> | undefined;
 
-function isGenericApartmentName(name: string): boolean {
+function isGenericApartmentName(name: string, address?: string): boolean {
   const trimmed = name.trim();
   if (!trimmed) return true;
-  // 1) 미기재, 동/읍/면/리 + 아파트 (예: 부림동 아파트, 별양동 아파트)
-  if (/^(?:미기재|[가-힣0-9]+(?:동[0-9]*가?|읍|면|리))\s*(?:아파트)?$/u.test(trimmed)) return true;
-  // 2) 순수 지번/번지 형태 (예: 241-12, 산12-3, 86, 241-12번지)
-  if (/^(?:산?\s*\d+(?:-\d+)?(?:번지)?)$/u.test(trimmed)) return true;
-  // 3) 동명 + 지번만 있는 형태 (예: 서빙고동 241-12, 한남동 123)
-  if (/^[가-힣0-9]+(?:동[0-9]*가?|읍|면|리)\s+산?\d+(?:-\d+)?(?:번지)?$/u.test(trimmed)) return true;
-  // 4) 주민센터·관공서 등 명백히 아파트가 아닌 명칭
-  if (/(?:주민센터|행정복지센터|동사무소|면사무소|읍사무소|구청|시청|군청)$/u.test(trimmed)) return true;
+  const bubble = formatBubbleApartmentName(trimmed, address).trim();
+  for (const candidate of [trimmed, bubble]) {
+    if (!candidate) return true;
+    // 1) 미기재, 동/읍/면/리 + 아파트 (예: 부림동 아파트, 별양동 아파트, 한남동)
+    if (/^(?:미기재|[가-힣0-9]+(?:동[0-9]*가?|읍|면|리))\s*(?:아파트)?$/u.test(candidate)) return true;
+    // 2) 순수 지번/번지 형태 (예: 241-21, 241-12, 산12-3, 86, 241-21번지)
+    if (/^(?:산?\s*\d+(?:-\d+)?(?:번지)?)$/u.test(candidate)) return true;
+    // 3) 시/구/동 + 지번만 있는 형태 (예: 용산구 서빙고동 241-21, 서빙고동 241-21)
+    if (/^(?:[가-힣0-9]+(?:시|군|구|동[0-9]*가?|읍|면|리)\s+)+산?\d+(?:-\d+)?(?:번지)?(?:\s*아파트)?$/u.test(candidate)) return true;
+    // 4) 주민센터·관공서 등 명백히 아파트가 아닌 명칭
+    if (/(?:주민센터|행정복지센터|동사무소|면사무소|읍사무소|구청|시청|군청)$/u.test(candidate)) return true;
+  }
   return false;
 }
 
@@ -367,7 +371,7 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect }: KakaoMa
             a.lat <= 38.65 &&
             a.lng >= 124.5 &&
             a.lng <= 131.0 &&
-            !isGenericApartmentName(a.name),
+            !isGenericApartmentName(a.name, a.address),
         );
         const bounds = new kakao.maps.LatLngBounds();
         const displayCoords = spreadOverlappingCoords(koreaApts);
