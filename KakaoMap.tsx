@@ -549,13 +549,23 @@ function createBubble(
   if (isMuted) el.dataset["sold"] = "true";
   el.setAttribute("aria-label", `${apt.name} ${priceText} 상세 보기`);
 
+  // 크기만 2/3 수준으로 줄이고, 배경색/테두리/글자색은 기존 CSS(.price-bubble*)가 담당하도록 둡니다.
+  Object.assign(el.style, {
+    padding: "3px 6px",
+    borderRadius: "7px",
+    gap: "1px",
+    lineHeight: "1.15",
+    transform: "scale(0.67)",
+    transformOrigin: "50% 100%",
+  });
+
   const name = document.createElement("span");
   name.className = "price-bubble-name";
-  name.textContent = formatBubbleApartmentName(apt.name, apt.address);
+  name.textContent = formatBubbleApartmentName(apt.name, apt.address) || apt.name;
 
   const price = document.createElement("span");
   price.className = "price-bubble-price";
-  price.textContent = priceText;
+  price.textContent = priceText || "실거래 없음";
 
   el.append(name, price);
   el.addEventListener("click", (event) => {
