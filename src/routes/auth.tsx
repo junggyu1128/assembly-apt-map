@@ -66,7 +66,7 @@ function AuthPage() {
                 type="email"
                 required
                 autoComplete="email"
-                placeholder="junggyu1128@gmail.com"
+                placeholder="이메일을 입력하세요"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground outline-hidden focus-visible:ring-3 focus-visible:ring-ring/40"

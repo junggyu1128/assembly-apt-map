@@ -207,6 +207,24 @@ export function normalizeDataset(data: Dataset): Dataset {
     }
   }
 
+  // 의원별 가장 최근 재산공개 기준일 계산 (과거 신고에는 있었으나 최신 신고에서 빠진 아파트 판별용)
+  const memberLatestDate = new Map<string, string>();
+  for (const h of mappedHoldings) {
+    const prev = memberLatestDate.get(h.memberId);
+    if (!prev || h.date > prev) memberLatestDate.set(h.memberId, h.date);
+  }
+
+  const aptMapForNorm = new Map(mergedApts.map((a) => [a.id, a]));
+  const latestHoldingsByMember = new Map<string, Holding[]>();
+  for (const h of latestByMemberApt.values()) {
+    const mDate = memberLatestDate.get(h.memberId);
+    if (mDate && h.date === mDate) {
+      const list = latestHoldingsByMember.get(h.memberId) ?? [];
+      list.push(h);
+      latestHoldingsByMember.set(h.memberId, list);
+    }
+  }
+
   // 매도 내역을 포함해 최종 상태 기준으로 정규화합니다.
   const activeOnlyHoldings: Holding[] = [];
   for (const h of latestByMemberApt.values()) {
@@ -214,7 +232,31 @@ export function normalizeDataset(data: Dataset): Dataset {
       activeOnlyHoldings.push(h);
       continue;
     }
+
     const member = memberMap.get(h.memberId);
+    const mLatestDate = memberLatestDate.get(h.memberId);
+
+    // 해당 의원이 더 최근 날짜에 재산공개를 했는데 그 목록에 이 아파트가 없다면:
+    // 1) 같은 법정동 + 같은 전용면적(±1㎡)의 최신 신고 건이 있으면 단지명 표기 변경에 따른 중복이므로 제외
+    // 2) 그 외에는 최신 신고 시점에 이미 처분(매도)된 것이므로 상태를 '매도'로 보정
+    if (mLatestDate && h.date < mLatestDate) {
+      const hApt = aptMapForNorm.get(h.apartmentId);
+      const hAddr = hApt?.address.trim() ?? "";
+      const latestList = latestHoldingsByMember.get(h.memberId) ?? [];
+      const isRenamedDuplicate = latestList.some((lh) => {
+        const lApt = aptMapForNorm.get(lh.apartmentId);
+        return (
+          lApt &&
+          hAddr !== "" &&
+          lApt.address.trim() === hAddr &&
+          Math.abs(lh.area - h.area) <= 1.0
+        );
+      });
+      if (isRenamedDuplicate) continue;
+      activeOnlyHoldings.push({ ...h, status: "매도" });
+      continue;
+    }
+
     if (!member || isCurrentMember(member, currentTerm)) {
       activeOnlyHoldings.push({ ...h, status: "보유" });
     } else {

@@ -10,9 +10,18 @@ type KakaoLatLng = object;
 interface KakaoBounds {
   extend(latlng: KakaoLatLng): void;
 }
+interface KakaoLatLngObj {
+  getLat(): number;
+  getLng(): number;
+}
 interface KakaoMapInstance {
   setBounds(bounds: KakaoBounds, pt?: number, pr?: number, pb?: number, pl?: number): void;
   panTo(latlng: KakaoLatLng): void;
+  setCenter(latlng: KakaoLatLng): void;
+  getCenter(): KakaoLatLngObj;
+  getLevel(): number;
+  setLevel(level: number): void;
+  setMaxLevel?(level: number): void;
   relayout(): void;
 }
 interface KakaoOverlay {
@@ -258,14 +267,39 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect }: KakaoMa
           center: new kakao.maps.LatLng(first?.lat ?? 37.5326, first?.lng ?? 127.0246),
           level: 8,
         });
-        const bounds = new kakao.maps.LatLngBounds();
-        const displayCoords = spreadOverlappingCoords(data.apartments);
+        // 북한·중국·일본이 보이지 않도록 최대 축소 레벨을 대한민국 권역(12)으로 제한
+        map.setMaxLevel?.(12);
 
-        for (const apt of data.apartments) {
+        const clampToKorea = () => {
+          const level = map.getLevel();
+          if (level > 12) map.setLevel(12);
+          const c = map.getCenter();
+          const lat = c.getLat();
+          const lng = c.getLng();
+          const clampedLat = Math.min(38.55, Math.max(33.1, lat));
+          const clampedLng = Math.min(130.9, Math.max(125.0, lng));
+          if (Math.abs(lat - clampedLat) > 0.001 || Math.abs(lng - clampedLng) > 0.001) {
+            map.setCenter(new kakao.maps.LatLng(clampedLat, clampedLng));
+          }
+        };
+
+        const koreaApts = data.apartments.filter(
+          (a) => a.lat >= 33.0 && a.lat <= 38.65 && a.lng >= 124.5 && a.lng <= 131.0,
+        );
+        const bounds = new kakao.maps.LatLngBounds();
+        const displayCoords = spreadOverlappingCoords(koreaApts);
+
+        for (const apt of koreaApts) {
           const coords = displayCoords.get(apt.id) ?? { lat: apt.lat, lng: apt.lng };
           const position = new kakao.maps.LatLng(coords.lat, coords.lng);
           bounds.extend(position);
-          const el = createBubble(apt, bubblePrice(data, apt.id), () => onSelectRef.current(apt.id));
+          const aptHoldings = data.holdings.filter((h) => h.apartmentId === apt.id);
+          const isMuted =
+            aptHoldings.length > 0 &&
+            aptHoldings.every((h) => h.status === "매도" || h.status === "퇴직 시 보유");
+          const el = createBubble(apt, bubblePrice(data, apt.id), isMuted, () =>
+            onSelectRef.current(apt.id),
+          );
           const overlay = new kakao.maps.CustomOverlay({
             position,
             content: el,
@@ -276,7 +310,12 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect }: KakaoMa
           bubbles.set(apt.id, { el, overlay, lat: coords.lat, lng: coords.lng });
         }
 
-        if (data.apartments.length > 0) map.setBounds(bounds, 120, 60, 120, 60);
+        if (koreaApts.length > 0) {
+          map.setBounds(bounds, 80, 40, 80, 40);
+          if (map.getLevel() > 12) map.setLevel(12);
+        }
+        kakao.maps.event.addListener(map, "dragend", clampToKorea);
+        kakao.maps.event.addListener(map, "zoom_changed", clampToKorea);
         kakao.maps.event.addListener(map, "click", () => onSelectRef.current(null));
         kakaoRef.current = kakao;
         mapRef.current = map;
@@ -387,10 +426,16 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect }: KakaoMa
   );
 }
 
-function createBubble(apt: Apartment, priceText: string, onClick: () => void): HTMLElement {
+function createBubble(
+  apt: Apartment,
+  priceText: string,
+  isMuted: boolean,
+  onClick: () => void,
+): HTMLElement {
   const el = document.createElement("button");
   el.type = "button";
   el.className = "price-bubble";
+  if (isMuted) el.dataset["sold"] = "true";
   el.setAttribute("aria-label", `${apt.name} ${priceText} 상세 보기`);
 
   const name = document.createElement("span");

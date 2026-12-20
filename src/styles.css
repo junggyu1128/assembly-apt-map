@@ -174,7 +174,7 @@
   flex-direction: column;
   align-items: center;
   gap: 1px;
-  padding: 5px 11px 6px;
+  padding: 4px 8px 5px;
   border: 0;
   border-radius: 9px;
   background: var(--primary);
@@ -201,8 +201,9 @@
 }
 
 .price-bubble[data-sold="true"] {
-  background: oklch(0.84 0.01 260);
-  color: oklch(0.32 0.02 260);
+  background: oklch(0.91 0.008 260);
+  color: oklch(0.42 0.02 260);
+  border: 1px solid oklch(0.82 0.01 260);
   box-shadow: 0 3px 10px -2px color-mix(in oklab, var(--foreground) 22%, transparent);
 }
 
@@ -220,14 +221,14 @@
 }
 
 .price-bubble-name {
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 500;
   line-height: 1.2;
   opacity: 0.9;
 }
 
 .price-bubble-price {
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 800;
   line-height: 1.15;
   letter-spacing: -0.01em;

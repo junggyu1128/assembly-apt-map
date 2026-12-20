@@ -2,16 +2,17 @@ import { createServerFn } from "@tanstack/react-start";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import type { Database } from "@/integrations/supabase/types";
-import { LAWD_CODES } from "./lawd-codes.server";
-import { filterComplexTrades, lawdCode, recentMonths, type Trade } from "./real-price";
-import { fetchMonthTrades } from "./real-price.server";
+import type { Trade } from "./real-price";
 
 export interface ApartmentTradeHistoryResult {
   trades: Trade[];
   yearsCovered: number;
-  source: "db" | "api";
+  source: "summary" | "db";
   error: string | null;
 }
+
+const CACHE_TTL_MS = 1000 * 60 * 10;
+const memoryCache = new Map<string, { expiresAt: number; result: ApartmentTradeHistoryResult }>();
 
 function getPublicSupabase() {
   const url = process.env["VITE_SUPABASE_URL"] || process.env["SUPABASE_URL"];
@@ -23,9 +24,10 @@ function getPublicSupabase() {
 }
 
 /**
- * 선택한 아파트의 실거래가 추이를 조회합니다.
- * 1순위: Supabase DB(`apartment_trades`)에 적재된 20년치 실거래 데이터를 0.1초 만에 즉시 반환
- * 2순위: DB에 아직 적재되지 않은 신규 단지의 경우 국토교통부 API에서 최근 3년치를 안전하게 조회
+ * 선택한 아파트의 20년 실거래가 차트 데이터를 빠르게 조회합니다.
+ * 1순위: 서버 메모리 캐시 (10분 TTL)
+ * 2순위: 사전 집계된 월별 차트 테이블(`apartment_trade_monthly_summary`) 단일 쿼리
+ * 3순위: 원본 `apartment_trades` 테이블 조회 (요약 테이블 미생성 시 자동 폴백)
  */
 export const fetchApartmentTradeHistory = createServerFn({ method: "GET" })
   .inputValidator((d) =>
@@ -38,85 +40,115 @@ export const fetchApartmentTradeHistory = createServerFn({ method: "GET" })
       .parse(d),
   )
   .handler(async ({ data }): Promise<ApartmentTradeHistoryResult> => {
-    const supabase = getPublicSupabase();
-
-    // 1. Supabase DB(`apartment_trades`) 우선 조회
-    if (supabase) {
-      let targetAptIds: string[] = [];
-      if (data.apartmentId) {
-        targetAptIds.push(data.apartmentId);
-      }
-      // 동일 주소 내 병합된 아파트 ID들도 함께 조회
-      const { data: sameAddrApts } = await supabase
-        .from("apartments")
-        .select("id, name")
-        .eq("address", data.address.trim());
-
-      if (sameAddrApts && sameAddrApts.length > 0) {
-        const cleanTarget = data.apartmentName.replace(/\s*건\s*물\s*$/u, "").replace(/아파트$/u, "").replace(/\s+/g, "");
-        for (const a of sameAddrApts) {
-          const cleanCand = a.name.replace(/\s*건\s*물\s*$/u, "").replace(/아파트$/u, "").replace(/\s+/g, "");
-          if (cleanCand === cleanTarget || cleanCand.includes(cleanTarget) || cleanTarget.includes(cleanCand)) {
-            if (!targetAptIds.includes(a.id)) targetAptIds.push(a.id);
-          }
-        }
-      }
-
-      if (targetAptIds.length > 0) {
-        const dbTrades: Trade[] = [];
-        const PAGE = 1000;
-        for (let from = 0; ; from += PAGE) {
-          const { data: rows, error } = await supabase
-            .from("apartment_trades")
-            .select("deal_date, area, price, floor")
-            .in("apartment_id", targetAptIds)
-            .order("deal_date", { ascending: true })
-            .range(from, from + PAGE - 1);
-
-          if (error || !rows) break;
-          for (const r of rows) {
-            dbTrades.push({
-              name: data.apartmentName,
-              area: Number(r.area),
-              price: Number(r.price),
-              date: r.deal_date,
-              floor: r.floor,
-            });
-          }
-          if (rows.length < PAGE) break;
-        }
-
-        if (dbTrades.length > 0) {
-          return { trades: dbTrades, yearsCovered: 20, source: "db", error: null };
-        }
-      }
+    const cacheKey = `${data.apartmentId ?? ""}|${data.address.trim()}|${data.apartmentName.trim()}`;
+    const cached = memoryCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.result;
     }
 
-    // 2. DB에 적재된 데이터가 아직 없는 신규 단지만 국토교통부 API 폴백 (타임아웃 방어를 위해 최근 36개월)
-    const serviceKey = process.env["DATA_GO_KR_SERVICE_KEY"];
-    const code = lawdCode(data.address, LAWD_CODES);
-    if (!serviceKey || !code) {
+    const supabase = getPublicSupabase();
+    if (!supabase) {
       return { trades: [], yearsCovered: 20, source: "db", error: null };
     }
 
-    const months = recentMonths(new Date(), 36);
-    const matchedAll: Trade[] = [];
-    const CONCURRENCY = 12;
-    let cursor = 0;
+    const targetAptIds: string[] = [];
+    if (data.apartmentId) targetAptIds.push(data.apartmentId);
 
-    async function worker() {
-      while (cursor < months.length) {
-        const idx = cursor++;
-        const ym = months[idx];
-        if (!ym) break;
-        const list = await fetchMonthTrades(serviceKey!, code!, ym).catch(() => [] as Trade[]);
-        if (list.length > 0) {
-          matchedAll.push(...filterComplexTrades(list, data.apartmentName, data.address));
+    const { data: sameAddrApts } = await supabase
+      .from("apartments")
+      .select("id, name")
+      .eq("address", data.address.trim());
+
+    if (sameAddrApts && sameAddrApts.length > 0) {
+      const cleanTarget = data.apartmentName
+        .replace(/\s*건\s*물\s*$/u, "")
+        .replace(/아파트$/u, "")
+        .replace(/\s+/g, "");
+      for (const a of sameAddrApts) {
+        const cleanCand = a.name
+          .replace(/\s*건\s*물\s*$/u, "")
+          .replace(/아파트$/u, "")
+          .replace(/\s+/g, "");
+        if (
+          cleanCand === cleanTarget ||
+          cleanCand.includes(cleanTarget) ||
+          cleanTarget.includes(cleanCand)
+        ) {
+          if (!targetAptIds.includes(a.id)) targetAptIds.push(a.id);
         }
       }
     }
 
-    await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()));
-    const sorted = matchedAll.sort((a, b) => a.date.localeCompare(b.date));
-    return { trades: sorted, yearsCovered: 3, source: "api", error: null };
+    if (targetAptIds.length === 0) {
+      return { trades: [], yearsCovered: 20, source: "db", error: null };
+    }
+
+    // 1) 사전 집계된 월별 차트 테이블 우선 조회 (단일 쿼리, 매우 빠름)
+    const summaryRes = await (supabase as unknown as {
+      from: (t: string) => {
+        select: (cols: string) => {
+          in: (col: string, vals: string[]) => {
+            order: (col: string, opts: { ascending: boolean }) => Promise<{
+              data: { latest_date: string; area_group: number; avg_price: number; latest_price: number }[] | null;
+              error: unknown;
+            }>;
+          };
+        };
+      };
+    })
+      .from("apartment_trade_monthly_summary")
+      .select("latest_date, area_group, avg_price, latest_price")
+      .in("apartment_id", targetAptIds)
+      .order("deal_ym", { ascending: true });
+
+    if (!summaryRes.error && summaryRes.data && summaryRes.data.length > 0) {
+      const trades: Trade[] = summaryRes.data.map((r) => ({
+        name: data.apartmentName,
+        area: Number(r.area_group),
+        price: Number(r.avg_price),
+        date: r.latest_date,
+        floor: null,
+      }));
+      const result: ApartmentTradeHistoryResult = {
+        trades,
+        yearsCovered: 20,
+        source: "summary",
+        error: null,
+      };
+      memoryCache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, result });
+      return result;
+    }
+
+    // 2) 요약 테이블이 아직 비어있거나 생성 전이면 원본 테이블에서 조회
+    const dbTrades: Trade[] = [];
+    const PAGE = 1000;
+    for (let from = 0; ; from += PAGE) {
+      const { data: rows, error } = await supabase
+        .from("apartment_trades")
+        .select("deal_date, area, price, floor")
+        .in("apartment_id", targetAptIds)
+        .order("deal_date", { ascending: true })
+        .range(from, from + PAGE - 1);
+
+      if (error || !rows) break;
+      for (const r of rows) {
+        dbTrades.push({
+          name: data.apartmentName,
+          area: Number(r.area),
+          price: Number(r.price),
+          date: r.deal_date,
+          floor: r.floor,
+        });
+      }
+      if (rows.length < PAGE) break;
+    }
+
+    const result: ApartmentTradeHistoryResult = {
+      trades: dbTrades,
+      yearsCovered: 20,
+      source: "db",
+      error: null,
+    };
+    memoryCache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, result });
+    return result;
   });
