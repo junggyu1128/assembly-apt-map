@@ -5,19 +5,29 @@
 }
 
 .price-bubble {
+  display: inline-flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
   padding: 3px 6px !important;
   border-radius: 7px !important;
   gap: 1px !important;
   line-height: 1.15 !important;
   font-size: 9.5px !important;
+  color: #0f172a !important;
+  opacity: 1 !important;
+  visibility: visible !important;
 }
 
 .price-bubble-name {
+  display: block !important;
   font-size: 9px !important;
   font-weight: 600 !important;
+  color: #334155 !important;
 }
 
 .price-bubble-price {
+  display: block !important;
   font-size: 10px !important;
   font-weight: 800 !important;
+  color: #0f766e !important;
 }
