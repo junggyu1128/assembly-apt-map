@@ -554,30 +554,51 @@ function createBubble(
   el.className = "price-bubble";
   if (isMuted) el.dataset["sold"] = "true";
   el.setAttribute("aria-label", `${apt.name} ${priceText} 상세 보기`);
-  // 모바일/데스크톱 말풍선 크기를 약 2/3 수준으로 축소해 가독성과 여백 확보
-  el.style.padding = "3px 6px";
-  el.style.borderRadius = "7px";
-  el.style.gap = "1px";
-  el.style.lineHeight = "1.15";
-  el.style.boxShadow = "0 2px 6px rgba(15, 23, 42, 0.14)";
-  el.style.border = "1px solid rgba(15, 23, 42, 0.12)";
-  el.style.background = isMuted ? "rgba(241, 245, 249, 0.96)" : "rgba(255, 255, 255, 0.98)";
+
+  // 별도 CSS 충돌 없이 2/3 크기 + 선명한 글자 표시를 강제 적용
+  Object.assign(el.style, {
+    display: "inline-flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: "3px 6px",
+    gap: "1px",
+    borderRadius: "7px",
+    lineHeight: "1.15",
+    backgroundColor: isMuted ? "#f1f5f9" : "#ffffff",
+    border: isMuted ? "1px solid #cbd5e1" : "1px solid rgba(15, 23, 42, 0.16)",
+    boxShadow: "0 2px 6px rgba(15, 23, 42, 0.16)",
+    color: "#0f172a",
+    opacity: "1",
+    visibility: "visible",
+    cursor: "pointer",
+    whiteSpace: "nowrap",
+  });
 
   const name = document.createElement("span");
   name.className = "price-bubble-name";
-  name.textContent = formatBubbleApartmentName(apt.name, apt.address);
-  name.style.fontSize = "9px";
-  name.style.fontWeight = "600";
-  name.style.maxWidth = "78px";
-  name.style.overflow = "hidden";
-  name.style.textOverflow = "ellipsis";
-  name.style.whiteSpace = "nowrap";
+  name.textContent = formatBubbleApartmentName(apt.name, apt.address) || apt.name;
+  Object.assign(name.style, {
+    display: "block",
+    fontSize: "9px",
+    fontWeight: "600",
+    color: isMuted ? "#64748b" : "#334155",
+    maxWidth: "78px",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  });
 
   const price = document.createElement("span");
   price.className = "price-bubble-price";
-  price.textContent = priceText;
-  price.style.fontSize = "10px";
-  price.style.fontWeight = "800";
+  price.textContent = priceText || "실거래 없음";
+  Object.assign(price.style, {
+    display: "block",
+    fontSize: "10px",
+    fontWeight: "800",
+    color: isMuted ? "#475569" : "#0f766e",
+    whiteSpace: "nowrap",
+  });
 
   el.append(name, price);
   el.addEventListener("click", (event) => {
@@ -586,3 +607,4 @@ function createBubble(
   });
   return { el, priceEl: price };
 }
+
