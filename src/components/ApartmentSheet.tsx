@@ -21,6 +21,7 @@ import { pickRecentTrade } from "@/lib/real-price";
 import { chartCacheQuery } from "@/lib/holdings-data";
 import { fetchApartmentTradeHistory } from "@/lib/trade-history.functions";
 import { ApartmentPriceChart } from "@/components/ApartmentPriceChart";
+import { MemberAvatar } from "@/components/MemberAvatar";
 import { ShareButton } from "@/components/ShareButton";
 import { StatusBadge } from "@/components/StatusBadge";
 
@@ -125,12 +126,20 @@ export function ApartmentSheet({ data, apartmentId, onClose }: ApartmentSheetPro
     return (
       <li key={h.id} className="rounded-xl border bg-background p-4">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="text-base font-bold text-foreground">{h.member.name}</span>
+          <div className="flex min-w-0 items-center gap-2.5">
+            <MemberAvatar
+              name={h.member.name}
+              party={h.member.party}
+              photoUrl={h.member.photoUrl}
+              size="sm"
+            />
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="text-base font-bold text-foreground">{h.member.name}</span>
             <span className="rounded bg-secondary px-1.5 py-0.5 text-xs font-medium text-secondary-foreground">
               {h.member.party}
             </span>
             <span className="text-xs text-muted-foreground">{formatTerms(h.member.terms)}</span>
+            </div>
           </div>
           <StatusBadge status={h.status} date={h.date} />
         </div>
