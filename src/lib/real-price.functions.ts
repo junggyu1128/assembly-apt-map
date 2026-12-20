@@ -196,9 +196,12 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
       // 변동된 단지만 20년 차트 캐시를 증분 갱신
       const touchedAptIds = [...new Set(uniqueTrades.map((t) => t.apartment_id))];
       for (const aptId of touchedAptIds) {
-        await (supabase as unknown as { rpc: (fn: string, args: Record<string, unknown>) => Promise<unknown> })
-          .rpc("refresh_apartment_chart_cache", { target_apt_id: aptId })
-          .catch(() => {});
+        try {
+          await (supabase as unknown as { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<unknown> })
+            .rpc("refresh_apartment_chart_cache", { target_apt_id: aptId });
+        } catch {
+          // ignore cache refresh error
+        }
       }
     }
 

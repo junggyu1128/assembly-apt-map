@@ -195,9 +195,12 @@ export async function saveMolitTrades(
   // 신규/수정된 거래가 반영된 단지들만 월별 차트 요약 캐시를 증분 갱신합니다.
   const uniqueAptIds = [...new Set(rows.map((r) => r.apartmentId))];
   for (const aptId of uniqueAptIds) {
-    await (supabase as unknown as { rpc: (fn: string, args: Record<string, unknown>) => Promise<unknown> })
-      .rpc("refresh_apartment_chart_cache", { target_apt_id: aptId })
-      .catch(() => {});
+    try {
+      await (supabase as unknown as { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<unknown> })
+        .rpc("refresh_apartment_chart_cache", { target_apt_id: aptId });
+    } catch {
+      // ignore cache refresh error
+    }
   }
   onProgress?.(rows.length, rows.length);
   return rows.length;
