@@ -459,8 +459,6 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect }: KakaoMa
       const selected = id === selectedId;
       el.dataset["selected"] = String(selected);
       overlay.setZIndex(selected ? 10 : 1);
-      el.style.transform = selected ? "scale(1.08)" : "scale(1)";
-      el.style.borderColor = selected ? "#0f766e" : "rgba(15, 23, 42, 0.12)";
     }
     const target = selectedId ? bubblesRef.current.get(selectedId) : undefined;
     const kakao = kakaoRef.current;
@@ -476,12 +474,8 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect }: KakaoMa
   }, [visible]);
 
   return (
-    <div className="relative h-full w-full bg-neutral-100">
-      <div
-        ref={containerRef}
-        className="h-full w-full brightness-105 contrast-[1.03] saturate-[0.95]"
-        aria-label="국회의원 보유 아파트 지도"
-      />
+    <div className="relative h-full w-full bg-muted">
+      <div ref={containerRef} className="h-full w-full" aria-label="국회의원 보유 아파트 지도" />
 
       {status === "loading" && (
         <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
@@ -554,42 +548,14 @@ function createBubble(
   el.className = "price-bubble";
   if (isMuted) el.dataset["sold"] = "true";
   el.setAttribute("aria-label", `${apt.name} ${priceText} 상세 보기`);
-  // 모바일/데스크톱 말풍선 크기를 약 2/3 수준으로 축소하되 글자 색·표시를 명확히 유지
-  el.style.display = "inline-flex";
-  el.style.flexDirection = "column";
-  el.style.alignItems = "center";
-  el.style.justifyContent = "center";
-  el.style.padding = "3px 6px";
-  el.style.borderRadius = "7px";
-  el.style.gap = "1px";
-  el.style.lineHeight = "1.15";
-  el.style.boxShadow = "0 2px 6px rgba(15, 23, 42, 0.16)";
-  el.style.border = "1px solid rgba(15, 23, 42, 0.16)";
-  el.style.background = isMuted ? "#f1f5f9" : "#ffffff";
-  el.style.color = "#0f172a";
-  el.style.opacity = "1";
-  el.style.visibility = "visible";
 
   const name = document.createElement("span");
   name.className = "price-bubble-name";
-  name.textContent = formatBubbleApartmentName(apt.name, apt.address) || apt.name;
-  name.style.display = "block";
-  name.style.fontSize = "9px";
-  name.style.fontWeight = "600";
-  name.style.color = "#334155";
-  name.style.maxWidth = "84px";
-  name.style.overflow = "hidden";
-  name.style.textOverflow = "ellipsis";
-  name.style.whiteSpace = "nowrap";
+  name.textContent = formatBubbleApartmentName(apt.name, apt.address);
 
   const price = document.createElement("span");
   price.className = "price-bubble-price";
-  price.textContent = priceText || "실거래 없음";
-  price.style.display = "block";
-  price.style.fontSize = "10px";
-  price.style.fontWeight = "800";
-  price.style.color = isMuted ? "#475569" : "#0f766e";
-  price.style.whiteSpace = "nowrap";
+  price.textContent = priceText;
 
   el.append(name, price);
   el.addEventListener("click", (event) => {
