@@ -51,7 +51,7 @@ async function fetchMonthTradesWithRetry(
 
 export const updateRecentPrices = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ cursor: z.number().int().min(0) }).parse(d))
+  .inputValidator((d) => z.object({ cursor: z.number().int().min(0), forceFull: z.boolean().optional() }).parse(d))
   .handler(async ({ data, context }): Promise<RecentPriceStep> => {
     const step: RecentPriceStep = {
       error: null,
@@ -111,7 +111,32 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
     }
 
     const latestYmByCode = new Map<string, string>();
-    if (targetAptIds.length > 0) {
+    const codesWithMissingPrice = new Set<string>();
+    const aptsWithRecentPrice = new Set<string>();
+
+    if (targetAptIds.length > 0 && !data.forceFull) {
+      // 1) holdings에서 이미 유효한 recent_price가 있는 단지 파악
+      for (let i = 0; i < targetAptIds.length; i += 200) {
+        const slice = targetAptIds.slice(i, i + 200);
+        const { data: hRows } = await supabase
+          .from("holdings")
+          .select("apartment_id, recent_price")
+          .in("apartment_id", slice)
+          .not("recent_price", "is", null);
+        if (hRows) {
+          for (const hr of hRows) {
+            if (Number(hr.recent_price) > 0) aptsWithRecentPrice.add(hr.apartment_id);
+          }
+        }
+      }
+      // 지역 내 '실거래 없음'(recent_price IS NULL) 단지가 1곳이라도 있으면 12개월 전체 재조회
+      for (const c of targetCodes) {
+        const aptsInCode = districts.get(c) ?? [];
+        if (aptsInCode.some((a) => !aptsWithRecentPrice.has(a.id))) {
+          codesWithMissingPrice.add(c);
+        }
+      }
+
       const { data: latestRows } = await supabase
         .from("apartment_trades")
         .select("apartment_id, deal_date")
@@ -129,10 +154,13 @@ export const updateRecentPrices = createServerFn({ method: "POST" })
       }
     }
 
-    // 요청 작업 목록 생성 (이미 최근 데이터가 있으면 마지막 거래월~현재월만, 없으면 12개월 전체)
+    // 요청 작업 목록 생성:
+    // - forceFull이거나 지역 내 '실거래 없음' 단지가 하나라도 있으면 12개월 전체 조회
+    // - 모든 단지에 이미 실거래가가 채워진 지역만 증분(마지막 거래월~현재월) 조회
     const tasks: { code: string; ym: string }[] = [];
     for (const code of targetCodes) {
-      const lastYm = latestYmByCode.get(code);
+      const needsFull = Boolean(data.forceFull) || codesWithMissingPrice.has(code);
+      const lastYm = needsFull ? undefined : latestYmByCode.get(code);
       const months = lastYm
         ? fullYearMonths.filter((ym, idx) => idx < 2 || ym >= lastYm)
         : fullYearMonths;
