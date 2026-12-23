@@ -1,10 +1,13 @@
-import { useState } from "react";
+import { X } from "lucide-react";
+import { useEffect, useState } from "react";
 
 interface MemberAvatarProps {
   name: string;
   party?: string;
   photoUrl?: string | null;
   size?: "sm" | "md";
+  /** 클릭 시 프로필 사진 확대 모달 표시 여부 (기본값: true) */
+  zoomable?: boolean;
 }
 
 function partyFallbackStyle(party?: string): string {
@@ -25,21 +28,91 @@ function isBlockedPhotoHost(url?: string | null): boolean {
   return low.includes("pstatic.net") || low.includes("naver.net");
 }
 
-/** 국회의원 프로필 원형 아바타 (공식 출처 사진만 표시, 미등록/차단 시 정당 색상 이니셜로 안전 폴백) */
-export function MemberAvatar({ name, party, photoUrl, size = "md" }: MemberAvatarProps) {
+/** 국회의원 프로필 원형 아바타 (공식 출처 사진만 표시, 클릭 시 사진 확대 모달 지원) */
+export function MemberAvatar({
+  name,
+  party,
+  photoUrl,
+  size = "md",
+  zoomable = true,
+}: MemberAvatarProps) {
   const [failed, setFailed] = useState(false);
+  const [zoomed, setZoomed] = useState(false);
   const dim = size === "sm" ? "size-8 text-xs" : "size-10 text-sm";
+  const hasValidPhoto = Boolean(photoUrl && !isBlockedPhotoHost(photoUrl) && !failed);
 
-  if (photoUrl && !isBlockedPhotoHost(photoUrl) && !failed) {
+  useEffect(() => {
+    if (!zoomed) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setZoomed(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [zoomed]);
+
+  if (hasValidPhoto && photoUrl) {
     return (
-      <img
-        src={photoUrl}
-        alt={`${name} 의원 프로필 사진`}
-        loading="lazy"
-        referrerPolicy="no-referrer"
-        onError={() => setFailed(true)}
-        className={`${dim} shrink-0 rounded-full border border-border bg-muted object-cover object-top`}
-      />
+      <>
+        <button
+          type="button"
+          onClick={(e) => {
+            if (!zoomable) return;
+            e.stopPropagation();
+            setZoomed(true);
+          }}
+          disabled={!zoomable}
+          aria-label={`${name} 의원 사진 크게 보기`}
+          className={`${dim} shrink-0 overflow-hidden rounded-full border border-border bg-muted p-0 ${
+            zoomable ? "cursor-zoom-in transition-transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-primary" : ""
+          }`}
+        >
+          <img
+            src={photoUrl}
+            alt={`${name} 의원 프로필 사진`}
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            onError={() => setFailed(true)}
+            className="h-full w-full object-cover object-top"
+          />
+        </button>
+
+        {zoomed && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${name} 의원 프로필 사진 확대`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setZoomed(false);
+            }}
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="relative flex max-w-sm flex-col items-center rounded-2xl bg-card p-4 shadow-2xl"
+            >
+              <button
+                type="button"
+                onClick={() => setZoomed(false)}
+                aria-label="사진 닫기"
+                className="absolute right-3 top-3 rounded-full bg-muted p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              >
+                <X className="size-4" />
+              </button>
+              <img
+                src={photoUrl}
+                alt={`${name} 의원 프로필 사진`}
+                referrerPolicy="no-referrer"
+                className="max-h-[70vh] w-full max-w-[300px] rounded-xl border border-border bg-muted object-contain"
+              />
+              <div className="mt-3 text-center">
+                <p className="text-base font-bold text-foreground">{name} 의원</p>
+                {party && <p className="text-xs text-muted-foreground">{party}</p>}
+              </div>
+            </div>
+          </div>
+        )}
+      </>
     );
   }
 

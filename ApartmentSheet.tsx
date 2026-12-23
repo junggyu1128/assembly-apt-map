@@ -29,9 +29,11 @@ interface ApartmentSheetProps {
   data: Dataset;
   apartmentId: string | null;
   onClose: () => void;
+  /** 국회의원 보유 내역에서 의원 클릭 시 국회의원별 조회 탭으로 연동 */
+  onSelectMember?: (memberId: string, memberName: string) => void;
 }
 
-export function ApartmentSheet({ data, apartmentId, onClose }: ApartmentSheetProps) {
+export function ApartmentSheet({ data, apartmentId, onClose, onSelectMember }: ApartmentSheetProps) {
   const apartment = data.apartments.find((a) => a.id === apartmentId);
   const list = apartment ? holdingsForApartment(data, apartment.id) : [];
   const dbRecent = apartment ? recentTradesForApartment(data, apartment.id) : [];
@@ -133,13 +135,26 @@ export function ApartmentSheet({ data, apartmentId, onClose }: ApartmentSheetPro
               photoUrl={h.member.photoUrl}
               size="sm"
             />
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="text-base font-bold text-foreground">{h.member.name}</span>
-            <span className="rounded bg-secondary px-1.5 py-0.5 text-xs font-medium text-secondary-foreground">
-              {h.member.party}
-            </span>
-            <span className="text-xs text-muted-foreground">{formatTerms(h.member.terms)}</span>
-            </div>
+            <button
+              type="button"
+              onClick={() => onSelectMember?.(h.member.id, h.member.name)}
+              disabled={!onSelectMember}
+              className={`flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-left ${
+                onSelectMember ? "group cursor-pointer rounded-md px-1 py-0.5 -mx-1 transition-colors hover:bg-accent" : ""
+              }`}
+              title={onSelectMember ? `${h.member.name} 의원 상세 조회로 이동` : undefined}
+            >
+              <span className="text-base font-bold text-foreground group-hover:text-primary group-hover:underline">
+                {h.member.name}
+              </span>
+              <span className="rounded bg-secondary px-1.5 py-0.5 text-xs font-medium text-secondary-foreground">
+                {h.member.party}
+              </span>
+              <span className="text-xs text-muted-foreground">{formatTerms(h.member.terms)}</span>
+              {onSelectMember && (
+                <span className="text-[11px] font-semibold text-primary">상세 ›</span>
+              )}
+            </button>
           </div>
           <StatusBadge status={h.status} date={h.date} />
         </div>

@@ -315,9 +315,11 @@ interface KakaoMapProps {
   selectedId: string | null;
   visible: boolean;
   onSelect: (id: string | null) => void;
+  /** 검색창에서 지역·지하철역·학교 선택 시 지도 이동용 좌표 */
+  focusLocation?: { lat: number; lng: number; level?: number; seq: number } | null;
 }
 
-export function KakaoMap({ data, shown, selectedId, visible, onSelect }: KakaoMapProps) {
+export function KakaoMap({ data, shown, selectedId, visible, onSelect, focusLocation }: KakaoMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<KakaoMapInstance | null>(null);
   const kakaoRef = useRef<KakaoNamespace | null>(null);
@@ -475,6 +477,16 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect }: KakaoMa
     }
     prevSelectedRef.current = selectedId;
   }, [selectedId, status, data]);
+
+  // 검색창에서 지역·지하철역·학교 선택 시 해당 좌표로 이동
+  useEffect(() => {
+    if (!focusLocation || !mapRef.current || !kakaoRef.current) return;
+    const pos = new kakaoRef.current.maps.LatLng(focusLocation.lat, focusLocation.lng);
+    if (typeof focusLocation.level === "number") {
+      mapRef.current.setLevel(focusLocation.level);
+    }
+    mapRef.current.panTo(pos);
+  }, [focusLocation]);
 
   // 탭 전환으로 다시 보일 때 지도 크기 재계산
   useEffect(() => {
