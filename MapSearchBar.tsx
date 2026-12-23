@@ -175,7 +175,7 @@ export function MapSearchBar({
             setQuery(e.target.value);
             setOpen(true);
           }}
-          placeholder="아파트명, 지역명, 지하철역, 학교명 검색"
+          placeholder="아파트·지역·지하철·학교 검색"
           aria-label="아파트명, 지역명, 지하철역, 학교명 검색"
           className="h-9 w-full rounded-lg border border-border bg-background pl-9 pr-8 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
         />

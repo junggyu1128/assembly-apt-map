@@ -4,7 +4,6 @@ import type { MapFilterState } from "@/lib/holdings";
 export const DEFAULT_MAP_FILTER: MapFilterState = {
   scope: "current",
   status: "보유",
-  party: undefined,
 };
 
 /** 지도 최초 진입 시 중심 좌표: 서울 강남구 청담동 */

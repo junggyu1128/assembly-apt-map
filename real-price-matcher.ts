@@ -1,4 +1,13 @@
-import { extractDongFromAddress, filterComplexTrades, lawdCode, pickRecentTrade, type Trade } from "./real-price";
+import { filterComplexTrades, lawdCode, pickRecentTrade, type Trade } from "./real-price";
+
+function extractDongFromAddress(address: string): string | null {
+  const tokens = address.trim().split(/\s+/);
+  for (let i = tokens.length - 1; i >= 0; i--) {
+    const t = tokens[i] ?? "";
+    if (/(?:동[0-9]*가?|읍|면|리)$/u.test(t)) return t;
+  }
+  return null;
+}
 
 /**
  * 주소에서 시·군·구 법정동 코드(5자리)를 안정적으로 추출합니다.

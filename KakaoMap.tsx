@@ -331,6 +331,10 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect, focusLoca
   );
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const selectedIdRef = useRef(selectedId);
+  selectedIdRef.current = selectedId;
+  const focusLocationRef = useRef(focusLocation);
+  focusLocationRef.current = focusLocation;
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [attempt, setAttempt] = useState(0);
   // 카카오는 지금 열려 있는 주소로 등록 여부를 확인하므로, 실패 시 그 주소를 그대로 보여줍니다.
@@ -412,8 +416,11 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect, focusLoca
         const recenterCheongdam = () => {
           if (cancelled || mapRef.current !== map) return;
           map.relayout();
-          map.setCenter(cheongdamCenter);
-          map.setLevel(5);
+          // 공유 링크(apt=)나 검색 이동으로 이미 특정 위치로 간 경우에는 청담동으로 덮어쓰지 않음
+          if (!selectedIdRef.current && !focusLocationRef.current) {
+            map.setCenter(cheongdamCenter);
+            map.setLevel(5);
+          }
         };
         requestAnimationFrame(recenterCheongdam);
         setTimeout(recenterCheongdam, 180);
@@ -490,7 +497,11 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect, focusLoca
 
   // 탭 전환으로 다시 보일 때 지도 크기 재계산
   useEffect(() => {
-    if (visible) mapRef.current?.relayout();
+    if (!visible) return;
+    const raf = requestAnimationFrame(() => {
+      mapRef.current?.relayout();
+    });
+    return () => cancelAnimationFrame(raf);
   }, [visible]);
 
   return (

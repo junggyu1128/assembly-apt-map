@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
 interface MemberAvatarProps {
   name: string;
@@ -28,7 +29,7 @@ function isBlockedPhotoHost(url?: string | null): boolean {
   return low.includes("pstatic.net") || low.includes("naver.net");
 }
 
-/** 국회의원 프로필 원형 아바타 (공식 출처 사진만 표시, 클릭 시 사진 확대 모달 지원) */
+/** 국회의원 프로필 원형 아바타 (공식 출처 사진만 표시, 클릭 시 사진만 크게 확대) */
 export function MemberAvatar({
   name,
   party,
@@ -42,6 +43,10 @@ export function MemberAvatar({
   const hasValidPhoto = Boolean(photoUrl && !isBlockedPhotoHost(photoUrl) && !failed);
 
   useEffect(() => {
+    setFailed(false);
+  }, [photoUrl]);
+
+  useEffect(() => {
     if (!zoomed) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setZoomed(false);
@@ -51,6 +56,43 @@ export function MemberAvatar({
   }, [zoomed]);
 
   if (hasValidPhoto && photoUrl) {
+    const modal =
+      zoomed && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`${name} 의원 프로필 사진 확대`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setZoomed(false);
+              }}
+              className="fixed inset-0 z-[120] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="relative flex max-w-sm flex-col items-center rounded-2xl bg-card p-3 shadow-2xl"
+              >
+                <button
+                  type="button"
+                  onClick={() => setZoomed(false)}
+                  aria-label="사진 닫기"
+                  className="absolute right-2 top-2 z-10 rounded-full bg-black/60 p-1.5 text-white transition-colors hover:bg-black/80"
+                >
+                  <X className="size-4" />
+                </button>
+                <img
+                  src={photoUrl}
+                  alt={`${name} 의원 프로필 사진`}
+                  referrerPolicy="no-referrer"
+                  className="max-h-[75vh] w-full max-w-[320px] rounded-xl bg-muted object-contain"
+                />
+              </div>
+            </div>,
+            document.body,
+          )
+        : null;
+
     return (
       <>
         <button
@@ -63,7 +105,9 @@ export function MemberAvatar({
           disabled={!zoomable}
           aria-label={`${name} 의원 사진 크게 보기`}
           className={`${dim} shrink-0 overflow-hidden rounded-full border border-border bg-muted p-0 ${
-            zoomable ? "cursor-zoom-in transition-transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-primary" : ""
+            zoomable
+              ? "cursor-zoom-in transition-transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-primary"
+              : ""
           }`}
         >
           <img
@@ -75,43 +119,7 @@ export function MemberAvatar({
             className="h-full w-full object-cover object-top"
           />
         </button>
-
-        {zoomed && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={`${name} 의원 프로필 사진 확대`}
-            onClick={(e) => {
-              e.stopPropagation();
-              setZoomed(false);
-            }}
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="relative flex max-w-sm flex-col items-center rounded-2xl bg-card p-4 shadow-2xl"
-            >
-              <button
-                type="button"
-                onClick={() => setZoomed(false)}
-                aria-label="사진 닫기"
-                className="absolute right-3 top-3 rounded-full bg-muted p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-              >
-                <X className="size-4" />
-              </button>
-              <img
-                src={photoUrl}
-                alt={`${name} 의원 프로필 사진`}
-                referrerPolicy="no-referrer"
-                className="max-h-[70vh] w-full max-w-[300px] rounded-xl border border-border bg-muted object-contain"
-              />
-              <div className="mt-3 text-center">
-                <p className="text-base font-bold text-foreground">{name} 의원</p>
-                {party && <p className="text-xs text-muted-foreground">{party}</p>}
-              </div>
-            </div>
-          </div>
-        )}
+        {modal}
       </>
     );
   }
