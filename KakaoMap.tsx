@@ -494,8 +494,13 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect, focusLoca
   }, [visible]);
 
   return (
-    <div className="relative h-full w-full bg-muted">
-      <div ref={containerRef} className="h-full w-full" aria-label="국회의원 보유 아파트 지도" />
+    <div className="relative h-full w-full bg-neutral-100">
+      <div
+        ref={containerRef}
+        className="h-full w-full"
+        style={{ filter: "brightness(1.06) contrast(1.03) saturate(0.95)" }}
+        aria-label="국회의원 보유 아파트 지도"
+      />
 
       {status === "loading" && (
         <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
