@@ -11,20 +11,12 @@ function extractDongFromAddress(address: string): string | null {
 
 /**
  * 주소에서 시·군·구 법정동 코드(5자리)를 안정적으로 추출합니다.
- * - 구(舊) 행정구역명 보정: 인천광역시 남구 -> 인천광역시 미추홀구 (28177)
- * - 시+구 붙여쓰기 보정: 성남시분당구 -> 성남시 분당구, 전주시완산구 -> 전주시 완산구 등
- * - 중복 구 표기 보정: 안양시만안구 만안구 -> 안양시 만안구
- * - 인천광역시 서구 (28260) 등 코드표 누락 대비 직접 폴백
  */
 export function normalizeAddressForLawd(address: string): string {
   let s = address.trim().replace(/\s+/g, " ");
-  // 1) 시+구 붙여쓰기 분리 (예: 성남시분당구 -> 성남시 분당구, 고양시일산서구 -> 고양시 일산서구)
   s = s.replace(/([가-힣]+시)([가-힣]+구)/gu, "$1 $2");
-  // 2) 연속 중복된 구 이름 제거 (예: 안양시 만안구 만안구 -> 안양시 만안구)
   s = s.replace(/([가-힣]+구)\s+\1/gu, "$1");
-  // 3) 구 행정구역명 보정 (인천 남구 -> 미추홀구)
   s = s.replace(/인천(?:광역시)?\s+남구(?=\s|$)/gu, "인천광역시 미추홀구");
-  // 4) 특별자치도 약칭/정식명 보정
   s = s.replace(/^전북특별자치도\s+/u, "전라북도 ");
   s = s.replace(/^강원특별자치도\s+/u, "강원도 ");
   return s;
@@ -67,24 +59,29 @@ export function resolveLawdCode(address: string, table: Record<string, string>):
 }
 
 /**
- * 아파트명 브랜드 표기 통일 (예: 청구이편한세상 <-> 신당동 e편한세상 / 청구e편한세상)
+ * 아파트명 브랜드·접두어 표기 통일
+ * - 구/동/지번, '마을' 접두어, 'DMC/디엠씨', '휴먼/휴먼시아' 어순 차이까지 정규화
  */
 export function canonicalizeBrandName(name: string): string {
   return name
     .toLowerCase()
     .replace(/\([^)]*\)/g, " ")
+    .replace(/^\d+\/\d+\s+/u, "")
     .replace(/^(?:[가-힣]+구\s+)?[가-힣0-9]+(?:동[0-9]*가?|읍|면|리)\s+(?:산\s*)?\d*(?:-\d+)?\s*/u, "")
+    .replace(/^(?:dmc|디엠씨)\s*/gi, "")
     .replace(/e[\s\-·_]*편한세상|이[\s\-·_]*편한세상/gu, "e편한세상")
     .replace(/i['’\s\-]*park|아이[\s\-·]*파크/gu, "아이파크")
     .replace(/the\s*#|더[\s\-·]*샾|더[\s\-·]*샵/gu, "더샵")
     .replace(/sk[\s\-·]*view|에스케이[\s\-·]*뷰|sk[\s\-·]*뷰/gu, "sk뷰")
     .replace(/s[\s\-·]*클래스|에스[\s\-·]*클래스/gu, "s클래스")
     .replace(/kcc[\s\-·]*스위첸/gu, "스위첸")
+    .replace(/휴먼시아|휴먼/gu, "휴먼")
     .replace(/래미안|raemian/gu, "래미안")
     .replace(/푸르지오|prugio/gu, "푸르지오")
     .replace(/힐스테이트|hillstate/gu, "힐스테이트")
     .replace(/롯데캐슬|castle/gu, "롯데캐슬")
     .replace(/자이|xi/gu, "자이")
+    .replace(/아파\s*트/gu, "아파트")
     .replace(/(?:아파트|apt|맨션|타운|빌리지|건물)$/gu, "")
     .replace(/[\s\-·.,'’]/g, "")
     .trim();
@@ -111,6 +108,9 @@ const KNOWN_BRANDS = [
   "포레나",
   "호반베르디움",
   "우미린",
+  "더루벤스",
+  "휴먼",
+  "현대",
 ];
 
 function stripDongPrefix(canon: string, dong?: string | null): string {
@@ -122,9 +122,23 @@ function stripDongPrefix(canon: string, dong?: string | null): string {
   return canon;
 }
 
+/** '지석마을 진흥더루벤스' -> '진흥더루벤스' 등 마을 접두어 제거 */
+function stripVillagePrefix(canon: string): string {
+  return canon.replace(/^[가-힣0-9]{2,6}마을(?=[가-힣a-z0-9]{2,})/u, "");
+}
+
+/** '휴먼청계마을' <-> '청계마을휴먼' 비교용 핵심 줄기 */
+function coreStem(canon: string): string {
+  return canon.replace(/마을/gu, "").replace(/휴먼/gu, "");
+}
+
 /**
- * 기존 filterComplexTrades로 매칭되지 않는 브랜드 표기 차이(이편한세상 vs e편한세상 등)를
- * 보완해 동일 법정동 내 실거래가를 폭넓게 매칭합니다.
+ * 기존 filterComplexTrades로 매칭되지 않는 다양한 단지명 표기 차이를 폭넓게 보완합니다.
+ * - 송정현대 <-> 현대
+ * - 지석마을 진흥더루벤스 <-> 진흥더루벤스
+ * - 휴먼청계마을 <-> 청계마을휴먼시아
+ * - 가재울아이파크아파트 <-> DMC가재울아이파크
+ * - 방화동이편한세상 / 이편한세상아파트 <-> e편한세상
  */
 export function filterComplexTradesEnhanced(
   trades: Trade[],
@@ -135,26 +149,59 @@ export function filterComplexTradesEnhanced(
   if (base.length > 0) return base;
 
   const dong = address ? extractDongFromAddress(address) : null;
-  const targetCanon = stripDongPrefix(canonicalizeBrandName(aptName), dong);
+  const dongStem = dong ? dong.replace(/(?:동[0-9]*가?|읍|면|리)$/u, "") : "";
+  const rawCanon = canonicalizeBrandName(aptName);
+  const targetCanon = stripDongPrefix(rawCanon, dong);
+  const targetNoVillage = stripVillagePrefix(targetCanon);
+  const targetCore = coreStem(targetNoVillage);
+
   if (!targetCanon || targetCanon.length < 2) return [];
 
   const targetBrand = KNOWN_BRANDS.find((b) => targetCanon.includes(b)) ?? null;
 
   const matched = trades.filter((t) => {
-    const tCanon = stripDongPrefix(canonicalizeBrandName(t.name), dong);
+    const tRaw = canonicalizeBrandName(t.name);
+    const tCanon = stripDongPrefix(tRaw, dong);
+    const tNoVillage = stripVillagePrefix(tCanon);
+    const tCore = coreStem(tNoVillage);
     if (!tCanon) return false;
-    if (tCanon === targetCanon) return true;
+
+    // 1) 정규화 이름 완전 일치 / 동·마을 제거 일치
+    if (
+      tCanon === targetCanon ||
+      tNoVillage === targetNoVillage ||
+      (targetNoVillage.length >= 3 && tCanon.includes(targetNoVillage)) ||
+      (tNoVillage.length >= 3 && targetNoVillage.includes(tCanon))
+    ) {
+      return true;
+    }
+
+    // 2) 휴먼/휴먼시아 + 마을 어순 교차 일치 (예: 휴먼청계마을 <-> 청계마을휴먼시아)
+    if (
+      targetCanon.includes("휴먼") &&
+      tCanon.includes("휴먼") &&
+      targetCore.length >= 2 &&
+      (tCore === targetCore || tCore.includes(targetCore) || targetCore.includes(tCore))
+    ) {
+      return true;
+    }
+
+    // 3) 포함 관계 (최소 3자 이상)
     if (targetCanon.length >= 3 && (tCanon.includes(targetCanon) || targetCanon.includes(tCanon))) {
       return true;
     }
-    // 같은 시·군·구(또는 동)에서 핵심 브랜드(예: e편한세상)가 동일하고 이름 길이가 유사한 경우
+
+    // 4) 같은 법정동 내 핵심 브랜드 일치 (예: 방화동 이편한세상 <-> e편한세상, 송정현대 <-> 현대)
     if (targetBrand && tCanon.includes(targetBrand)) {
-      // 동 이름이 거래 단지명에 포함되거나(예: 신당 e편한세상), 브랜드만 남은 경우 매칭
-      const dongStem = dong ? dong.replace(/(?:동[0-9]*가?|읍|면|리)$/u, "") : "";
-      if (tCanon === targetBrand || (dongStem && tCanon.includes(dongStem))) {
+      if (
+        tCanon === targetBrand ||
+        targetNoVillage === targetBrand ||
+        (dongStem && (tRaw.includes(dongStem) || rawCanon.includes(dongStem)))
+      ) {
         return true;
       }
     }
+
     return false;
   });
 
