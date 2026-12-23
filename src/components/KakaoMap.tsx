@@ -784,9 +784,9 @@ function createBubble(
     flexDirection: "column",
     alignItems: "center",
     justifyContent: "center",
-    padding: "3px 6px",
-    gap: "1px",
-    borderRadius: "7px",
+    padding: "4px 8px",
+    gap: "2px",
+    borderRadius: "9px",
     lineHeight: "1.15",
     backgroundColor: isMuted ? "#64748b" : "#2563eb",
     border: isMuted ? "1px solid #475569" : "1px solid #1d4ed8",
@@ -805,10 +805,10 @@ function createBubble(
   name.textContent = formatBubbleApartmentName(apt.name, apt.address) || apt.name;
   Object.assign(name.style, {
     display: "block",
-    fontSize: "9px",
+    fontSize: "12px",
     fontWeight: "600",
     color: isMuted ? "#e2e8f0" : "#dbeafe",
-    maxWidth: "84px",
+    maxWidth: "112px",
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
@@ -819,7 +819,7 @@ function createBubble(
   price.textContent = priceText || "실거래 없음";
   Object.assign(price.style, {
     display: "block",
-    fontSize: "10px",
+    fontSize: "13px",
     fontWeight: "800",
     color: "#ffffff",
     whiteSpace: "nowrap",

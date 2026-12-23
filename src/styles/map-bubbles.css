@@ -8,9 +8,9 @@
   display: inline-flex !important;
   flex-direction: column !important;
   align-items: center !important;
-  padding: 3px 6px !important;
-  border-radius: 7px !important;
-  gap: 1px !important;
+  padding: 4px 8px !important;
+  border-radius: 9px !important;
+  gap: 2px !important;
   line-height: 1.15 !important;
   background-color: #2563eb !important;
   border: 1px solid #1d4ed8 !important;
@@ -31,7 +31,7 @@
 
 .price-bubble-name {
   display: block !important;
-  font-size: 9px !important;
+  font-size: 12px !important;
   font-weight: 600 !important;
   color: #dbeafe !important;
 }
@@ -42,7 +42,7 @@
 
 .price-bubble-price {
   display: block !important;
-  font-size: 10px !important;
+  font-size: 13px !important;
   font-weight: 800 !important;
   color: #ffffff !important;
 }

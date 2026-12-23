@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { X } from "lucide-react";
+import { ExternalLink, X } from "lucide-react";
 import { useMemo } from "react";
 import type { Dataset } from "@/data/holdings";
 import {
@@ -23,6 +23,7 @@ import { fetchApartmentTradeHistory } from "@/lib/trade-history.functions";
 import { ApartmentPriceChart } from "@/components/ApartmentPriceChart";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { ShareButton } from "@/components/ShareButton";
+import { getHogangnonoUrl, hasDirectHogangnonoLink } from "@/lib/hogangnono";
 import { StatusBadge } from "@/components/StatusBadge";
 
 interface ApartmentSheetProps {
@@ -223,6 +224,18 @@ export function ApartmentSheet({ data, apartmentId, onClose, onSelectMember }: A
             <div className="min-w-0">
               <h2 className="truncate text-lg font-bold text-foreground">{apartment.name}</h2>
               <p className="truncate text-xs text-muted-foreground">{apartment.address}</p>
+              <a
+                href={getHogangnonoUrl(apartment.name, apartment.address)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-2 inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
+              >
+                <span>호갱노노 바로가기</span>
+                <ExternalLink className="size-3.5 shrink-0" />
+                {!hasDirectHogangnonoLink(apartment.name, apartment.address) && (
+                  <span className="text-[10px] font-normal text-primary/80">(검색)</span>
+                )}
+              </a>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
               <ShareButton
