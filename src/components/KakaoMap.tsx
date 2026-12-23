@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Apartment, Dataset } from "@/data/holdings";
 import { bubblePrice, formatBubbleApartmentName } from "@/lib/holdings";
 import { chartCacheQuery } from "@/lib/holdings-data";
@@ -8,21 +8,28 @@ import { chartCacheQuery } from "@/lib/holdings-data";
 const KAKAO_JS_KEY = "cc3a79ad2588a0170606561b35bdd664";
 const SDK_URL = `https://dapi.kakao.com/v2/maps/sdk.js?appkey=${KAKAO_JS_KEY}&autoload=false&libraries=services`;
 
+const CHEONGDAM_LAT = 37.5197;
+const CHEONGDAM_LNG = 127.0535;
+const CHEONGDAM_LEVEL = 5;
+
 type KakaoLatLng = object;
-interface KakaoBounds {
-  extend(latlng: KakaoLatLng): void;
-}
 interface KakaoLatLngObj {
   getLat(): number;
   getLng(): number;
+}
+interface KakaoBounds {
+  extend(latlng: KakaoLatLng): void;
+  getSouthWest?(): KakaoLatLngObj;
+  getNorthEast?(): KakaoLatLngObj;
 }
 interface KakaoMapInstance {
   setBounds(bounds: KakaoBounds, pt?: number, pr?: number, pb?: number, pl?: number): void;
   panTo(latlng: KakaoLatLng): void;
   setCenter(latlng: KakaoLatLng): void;
   getCenter(): KakaoLatLngObj;
+  getBounds?(): KakaoBounds;
   getLevel(): number;
-  setLevel(level: number): void;
+  setLevel(level: number, options?: { animate?: boolean; anchor?: KakaoLatLng }): void;
   setMaxLevel?(level: number): void;
   relayout(): void;
 }
@@ -79,6 +86,48 @@ declare global {
 }
 
 let sdkPromise: Promise<KakaoNamespace> | undefined;
+let preconnected = false;
+
+function ensurePreconnect(): void {
+  if (preconnected || typeof document === "undefined") return;
+  preconnected = true;
+  const hosts = ["https://dapi.kakao.com", "https://t1.daumcdn.net", "https://mts.daumcdn.net"];
+  for (const href of hosts) {
+    if (document.querySelector(`link[rel="preconnect"][href="${href}"]`)) continue;
+    const link = document.createElement("link");
+    link.rel = "preconnect";
+    link.href = href;
+    link.crossOrigin = "anonymous";
+    document.head.appendChild(link);
+  }
+}
+
+function isValidKoreaCoord(lat: number, lng: number): boolean {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= 33.0 &&
+    lat <= 38.65 &&
+    lng >= 124.5 &&
+    lng <= 131.0
+  );
+}
+
+function moveMapTo(
+  map: KakaoMapInstance,
+  kakao: KakaoNamespace,
+  lat: number,
+  lng: number,
+  level?: number,
+): void {
+  if (!isValidKoreaCoord(lat, lng)) return;
+  const pos = new kakao.maps.LatLng(lat, lng);
+  // Kakao Maps에서 setLevel 직후 panTo를 호출하면 애니메이션이 겹쳐 엉뚱한 좌표로 쏠리는 문제가 있음
+  if (typeof level === "number") {
+    map.setLevel(level, { animate: false });
+  }
+  map.setCenter(pos);
+}
 
 function isGenericApartmentName(name: string, address?: string): boolean {
   const trimmed = name.trim();
@@ -132,7 +181,6 @@ function searchKeywordPlace(
         if (status !== kakao.maps.services.Status.OK || result.length === 0) {
           return resolve(null);
         }
-        // 같은 구/군(또는 세종시) 내 결과만 후보로 삼아 타 지역 오매칭을 막습니다.
         const inRegion = result.filter((item) => {
           const fullAddr = `${item.address_name} ${item.road_address_name}`;
           if (gu) return fullAddr.includes(gu);
@@ -173,17 +221,8 @@ function searchRawAddress(
   });
 }
 
-/**
- * 주소와 단지명으로 위도·경도를 찾습니다.
- * 법정동까지만 있는 주소라도 단지명이 있으면 카카오 장소(키워드) 검색으로 실제 아파트 좌표를 우선 찾고,
- * 찾지 못하면 행정구역 주소 좌표로 대체합니다.
- */
 export { isGenericApartmentName };
 
-/**
- * 아파트명이 '부림동 아파트', '별양동 아파트'처럼 주소명만 적힌 경우,
- * 주소 좌표 반경 내 실제 아파트 단지를 카카오 장소 검색으로 찾아 실제 단지명과 좌표를 반환합니다.
- */
 export async function resolveApartmentFromAddress(
   address: string,
   apartmentName?: string,
@@ -197,7 +236,6 @@ export async function resolveApartmentFromAddress(
     return coords ? { name: null, ...coords } : null;
   }
 
-  // 주소 + (지번이 이름에 있으면 포함) 기반으로 실제 아파트 단지만 엄격하게 검색 (주민센터 등 관공서 제외)
   const { gu, dong } = extractRegionTokens(cleanAddr);
   const queryBase =
     cleanName && /\d+/.test(cleanName) && !cleanAddr.includes(cleanName)
@@ -258,8 +296,18 @@ export async function geocodeAddress(
   return searchRawAddress(kakao, cleanAddr);
 }
 
+/** Supabase 데이터 요청과 병렬로 카카오맵 SDK를 미리 받아 초기 로딩 시간을 단축합니다. */
+export function preloadKakao(): void {
+  if (typeof window === "undefined") return;
+  ensurePreconnect();
+  void loadKakao().catch(() => {
+    // 실제 지도 컴포넌트의 error UI에서 재시도 처리
+  });
+}
+
 function loadKakao(): Promise<KakaoNamespace> {
   if (sdkPromise) return sdkPromise;
+  ensurePreconnect();
   sdkPromise = new Promise<KakaoNamespace>((resolve, reject) => {
     const ready = () => {
       const kakao = window.kakao;
@@ -267,6 +315,12 @@ function loadKakao(): Promise<KakaoNamespace> {
       kakao.maps.load(() => resolve(kakao));
     };
     if (window.kakao) return ready();
+    const existing = document.querySelector(`script[src="${SDK_URL}"]`) as HTMLScriptElement | null;
+    if (existing) {
+      existing.addEventListener("load", ready, { once: true });
+      existing.addEventListener("error", () => reject(new Error("Kakao SDK failed to load")), { once: true });
+      return;
+    }
     const script = document.createElement("script");
     script.src = SDK_URL;
     script.async = true;
@@ -308,59 +362,196 @@ function spreadOverlappingCoords(apartments: Apartment[]): Map<string, { lat: nu
   return positions;
 }
 
+interface BubbleEntry {
+  el: HTMLElement;
+  priceEl: HTMLElement;
+  overlay: KakaoOverlay;
+  lat: number;
+  lng: number;
+  attached: boolean;
+}
+
 interface KakaoMapProps {
-  data: Dataset;
+  /** 초기 로딩 중에도 지도를 먼저 띄울 수 있도록 undefined 허용 */
+  data: Dataset | undefined;
   /** 필터에 맞아 지도에 보여 줄 아파트 */
   shown: Apartment[];
   selectedId: string | null;
   visible: boolean;
   onSelect: (id: string | null) => void;
-  /** 검색창에서 지역·지하철역·학교 선택 시 지도 이동용 좌표 */
+  /** 검색창에서 지역·지하철역·학교·아파트 선택 시 지도 이동용 좌표 */
   focusLocation?: { lat: number; lng: number; level?: number; seq: number } | null;
+}
+
+function applyBubbleVisual(el: HTMLElement, overlay: KakaoOverlay, selected: boolean): void {
+  const isMuted = el.dataset["sold"] === "true";
+  el.dataset["selected"] = String(selected);
+  overlay.setZIndex(selected ? 10 : 1);
+  // v37(0.67 / 0.75) 대비 1.5배 확대: 0.67 * 1.5 ≈ 1.00, 0.75 * 1.5 ≈ 1.12
+  el.style.transform = selected ? "scale(1.12)" : "scale(1)";
+  el.style.backgroundColor = isMuted ? "#64748b" : "#2563eb";
+  el.style.border = selected
+    ? "2px solid #0f172a"
+    : isMuted
+      ? "1px solid #475569"
+      : "1px solid #1d4ed8";
 }
 
 export function KakaoMap({ data, shown, selectedId, visible, onSelect, focusLocation }: KakaoMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<KakaoMapInstance | null>(null);
   const kakaoRef = useRef<KakaoNamespace | null>(null);
-  const { data: chartCacheMap } = useQuery(chartCacheQuery);
+  const { data: chartCacheMap } = useQuery({ ...chartCacheQuery, enabled: false });
   const chartCacheRef = useRef(chartCacheMap);
   chartCacheRef.current = chartCacheMap;
-  const bubblesRef = useRef(
-    new Map<string, { el: HTMLElement; priceEl: HTMLElement; overlay: KakaoOverlay; lat: number; lng: number }>(),
-  );
+
+  const bubblesRef = useRef(new Map<string, BubbleEntry>());
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
   const focusLocationRef = useRef(focusLocation);
   focusLocationRef.current = focusLocation;
+  const userInteractedRef = useRef(false);
+  const prevSelectedRef = useRef<string | null>(null);
+  const lastFocusSeqRef = useRef<number>(-1);
+
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [attempt, setAttempt] = useState(0);
-  // 카카오는 지금 열려 있는 주소로 등록 여부를 확인하므로, 실패 시 그 주소를 그대로 보여줍니다.
   const [origin, setOrigin] = useState("");
 
+  // O(N + M) 인덱싱: 데이터 변경 시 지도 인스턴스를 파괴하지 않고 색인만 재계산
+  const processedData = useMemo(() => {
+    if (!data) return null;
+    const koreaApts = data.apartments.filter(
+      (a) => isValidKoreaCoord(a.lat, a.lng) && !isGenericApartmentName(a.name, a.address),
+    );
+    const displayCoords = spreadOverlappingCoords(koreaApts);
+    const aptById = new Map<string, Apartment>();
+    for (const apt of data.apartments) aptById.set(apt.id, apt);
+
+    const isMutedByApt = new Map<string, boolean>();
+    const holdingsState = new Map<string, { total: number; muted: number }>();
+    for (const h of data.holdings) {
+      const cur = holdingsState.get(h.apartmentId) ?? { total: 0, muted: 0 };
+      cur.total += 1;
+      if (h.status === "매도" || h.status === "퇴직 시 보유") cur.muted += 1;
+      holdingsState.set(h.apartmentId, cur);
+    }
+    for (const [aptId, st] of holdingsState) {
+      isMutedByApt.set(aptId, st.total > 0 && st.total === st.muted);
+    }
+
+    return { koreaApts, displayCoords, aptById, isMutedByApt };
+  }, [data]);
+
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const processedRef = useRef(processedData);
+  processedRef.current = processedData;
+  const shownIds = useMemo(() => new Set(shown.map((a) => a.id)), [shown]);
+  const shownIdsRef = useRef(shownIds);
+  shownIdsRef.current = shownIds;
+
+  // 현재 화면(viewport + 여유 25%) 안의 필터 통과 단지들만 말풍선을 지연 생성/부착
+  const syncVisibleOverlays = useCallback(() => {
+    const map = mapRef.current;
+    const kakao = kakaoRef.current;
+    const pd = processedRef.current;
+    const curData = dataRef.current;
+    if (!map || !kakao || !pd || !curData) return;
+
+    const bounds = map.getBounds?.();
+    const sw = bounds?.getSouthWest?.();
+    const ne = bounds?.getNorthEast?.();
+
+    let minLat: number;
+    let maxLat: number;
+    let minLng: number;
+    let maxLng: number;
+    if (sw && ne) {
+      const swLat = sw.getLat();
+      const swLng = sw.getLng();
+      const neLat = ne.getLat();
+      const neLng = ne.getLng();
+      const padLat = Math.max((neLat - swLat) * 0.25, 0.005);
+      const padLng = Math.max((neLng - swLng) * 0.25, 0.005);
+      minLat = swLat - padLat;
+      maxLat = neLat + padLat;
+      minLng = swLng - padLng;
+      maxLng = neLng + padLng;
+    } else {
+      const c = map.getCenter();
+      minLat = c.getLat() - 0.06;
+      maxLat = c.getLat() + 0.06;
+      minLng = c.getLng() - 0.06;
+      maxLng = c.getLng() + 0.06;
+    }
+
+    const activeIds = shownIdsRef.current;
+    const selId = selectedIdRef.current;
+    const bubbles = bubblesRef.current;
+
+    for (const apt of pd.koreaApts) {
+      const coords = pd.displayCoords.get(apt.id) ?? { lat: apt.lat, lng: apt.lng };
+      const inBounds =
+        coords.lat >= minLat && coords.lat <= maxLat && coords.lng >= minLng && coords.lng <= maxLng;
+      const shouldShow = activeIds.has(apt.id) && (inBounds || apt.id === selId);
+
+      const existing = bubbles.get(apt.id);
+      if (shouldShow) {
+        if (!existing) {
+          const isMuted = pd.isMutedByApt.get(apt.id) ?? false;
+          const { el, priceEl } = createBubble(
+            apt,
+            bubblePrice(curData, apt.id, chartCacheRef.current),
+            isMuted,
+            () => onSelectRef.current(apt.id),
+          );
+          const overlay = new kakao.maps.CustomOverlay({
+            position: new kakao.maps.LatLng(coords.lat, coords.lng),
+            content: el,
+            yAnchor: 1.18,
+            clickable: true,
+          });
+          applyBubbleVisual(el, overlay, apt.id === selId);
+          overlay.setMap(map);
+          bubbles.set(apt.id, { el, priceEl, overlay, lat: coords.lat, lng: coords.lng, attached: true });
+        } else if (!existing.attached) {
+          existing.overlay.setMap(map);
+          existing.attached = true;
+        }
+      } else if (existing && existing.attached) {
+        existing.overlay.setMap(null);
+        existing.attached = false;
+      }
+    }
+  }, []);
+
+  const syncRef = useRef(syncVisibleOverlays);
+  syncRef.current = syncVisibleOverlays;
+
+  // 1) 카카오맵 기본 인스턴스를 데이터 도착 전에 즉시 띄워 초기 화면 속도 극대화
   useEffect(() => {
     let cancelled = false;
     setStatus("loading");
+    userInteractedRef.current = false;
     const bubbles = bubblesRef.current;
 
     loadKakao()
       .then((kakao) => {
         const container = containerRef.current;
         if (cancelled || !container) return;
-        // 최초 진입 시 서울 강남구 청담동(청담역·청담사거리 일대)이 정중앙에 오도록 설정
-        const cheongdamCenter = new kakao.maps.LatLng(37.5197, 127.0535);
+        const cheongdamCenter = new kakao.maps.LatLng(CHEONGDAM_LAT, CHEONGDAM_LNG);
         const map = new kakao.maps.Map(container, {
           center: cheongdamCenter,
-          level: 5,
+          level: CHEONGDAM_LEVEL,
         });
-        // 북한·중국·일본이 보이지 않도록 최대 축소 레벨을 대한민국 권역(12)으로 제한
         map.setMaxLevel?.(12);
 
         const clampToKorea = () => {
           const level = map.getLevel();
-          if (level > 12) map.setLevel(12);
+          if (level > 12) map.setLevel(12, { animate: false });
           const c = map.getCenter();
           const lat = c.getLat();
           const lng = c.getLng();
@@ -371,56 +562,36 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect, focusLoca
           }
         };
 
-        const koreaApts = data.apartments.filter(
-          (a) =>
-            a.lat >= 33.0 &&
-            a.lat <= 38.65 &&
-            a.lng >= 124.5 &&
-            a.lng <= 131.0 &&
-            !isGenericApartmentName(a.name, a.address),
-        );
-        const bounds = new kakao.maps.LatLngBounds();
-        const displayCoords = spreadOverlappingCoords(koreaApts);
-
-        for (const apt of koreaApts) {
-          const coords = displayCoords.get(apt.id) ?? { lat: apt.lat, lng: apt.lng };
-          const position = new kakao.maps.LatLng(coords.lat, coords.lng);
-          bounds.extend(position);
-          const aptHoldings = data.holdings.filter((h) => h.apartmentId === apt.id);
-          const isMuted =
-            aptHoldings.length > 0 &&
-            aptHoldings.every((h) => h.status === "매도" || h.status === "퇴직 시 보유");
-          const { el, priceEl } = createBubble(
-            apt,
-            bubblePrice(data, apt.id, chartCacheRef.current),
-            isMuted,
-            () => onSelectRef.current(apt.id),
-          );
-          const overlay = new kakao.maps.CustomOverlay({
-            position,
-            content: el,
-            yAnchor: 1.18,
-            clickable: true,
-          });
-          overlay.setMap(map);
-          bubbles.set(apt.id, { el, priceEl, overlay, lat: coords.lat, lng: coords.lng });
-        }
-
-        // 최초 진입 시 청담동 중심 뷰를 유지하기 위해 전체 fitBounds는 호출하지 않습니다.
-        kakao.maps.event.addListener(map, "dragend", clampToKorea);
-        kakao.maps.event.addListener(map, "zoom_changed", clampToKorea);
+        kakao.maps.event.addListener(map, "dragstart", () => {
+          userInteractedRef.current = true;
+        });
+        kakao.maps.event.addListener(map, "dragend", () => {
+          userInteractedRef.current = true;
+          clampToKorea();
+        });
+        kakao.maps.event.addListener(map, "zoom_changed", () => {
+          clampToKorea();
+        });
+        kakao.maps.event.addListener(map, "idle", () => {
+          syncRef.current();
+        });
         kakao.maps.event.addListener(map, "click", () => onSelectRef.current(null));
+
         kakaoRef.current = kakao;
         mapRef.current = map;
-        // 컨테이너 레이아웃 확정 직후 중심 좌표가 어긋나지 않도록 청담동으로 재고정
+
         const recenterCheongdam = () => {
           if (cancelled || mapRef.current !== map) return;
           map.relayout();
-          // 공유 링크(apt=)나 검색 이동으로 이미 특정 위치로 간 경우에는 청담동으로 덮어쓰지 않음
-          if (!selectedIdRef.current && !focusLocationRef.current) {
+          if (
+            !selectedIdRef.current &&
+            !focusLocationRef.current &&
+            !userInteractedRef.current
+          ) {
+            map.setLevel(CHEONGDAM_LEVEL, { animate: false });
             map.setCenter(cheongdamCenter);
-            map.setLevel(5);
           }
+          syncRef.current();
         };
         requestAnimationFrame(recenterCheongdam);
         setTimeout(recenterCheongdam, 180);
@@ -438,68 +609,89 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect, focusLoca
       bubbles.clear();
       mapRef.current = null;
     };
-  }, [attempt, data]);
+  }, [attempt]);
 
-  // 20년 실거래가 차트 캐시가 로드되면 말풍선 가격('실거래 없음' -> 최신 실거래가)을 즉시 갱신합니다.
+  // 2) 데이터 갱신 시 캐시된 말풍선만 정리 후 재부착 (지도 자체는 다시 만들지 않음)
   useEffect(() => {
-    if (!chartCacheMap) return;
-    for (const [id, { el, priceEl }] of bubblesRef.current) {
+    const bubbles = bubblesRef.current;
+    for (const { overlay } of bubbles.values()) overlay.setMap(null);
+    bubbles.clear();
+    if (status === "ready" && processedData) {
+      syncRef.current();
+    }
+  }, [processedData, status]);
+
+  // 3) 20년 실거래가 차트 캐시가 뒤늦게 로드되면 이미 생성된 말풍선 가격만 가볍게 갱신
+  useEffect(() => {
+    if (!chartCacheMap || !data || !processedData) return;
+    for (const [id, entry] of bubblesRef.current) {
       const nextText = bubblePrice(data, id, chartCacheMap);
-      if (priceEl.textContent !== nextText) {
-        priceEl.textContent = nextText;
-        const apt = data.apartments.find((a) => a.id === id);
-        if (apt) el.setAttribute("aria-label", `${apt.name} ${nextText} 상세 보기`);
+      if (entry.priceEl.textContent !== nextText) {
+        entry.priceEl.textContent = nextText;
+        const apt = processedData.aptById.get(id);
+        if (apt) entry.el.setAttribute("aria-label", `${apt.name} ${nextText} 상세 보기`);
       }
     }
-  }, [chartCacheMap, data, status]);
+  }, [chartCacheMap, data, processedData, status]);
 
-  // 필터: 지도를 다시 만들지 않고 말풍선만 켜고 끕니다.
+  // 4) 필터 변경 시 현재 화면 영역 내 말풍선만 즉시 갱신
   useEffect(() => {
+    if (status !== "ready") return;
+    syncRef.current();
+  }, [shownIds, status]);
+
+  // 5) 검색창에서 지역·지하철역·학교·아파트 선택 시 해당 좌표로 정확히 이동 (setLevel 비애니메이션 후 setCenter)
+  useEffect(() => {
+    if (!focusLocation || status !== "ready") return;
+    if (lastFocusSeqRef.current === focusLocation.seq) return;
     const map = mapRef.current;
-    if (!map) return;
-    const ids = new Set(shown.map((a) => a.id));
-    for (const [id, { overlay }] of bubblesRef.current) overlay.setMap(ids.has(id) ? map : null);
-  }, [shown, status]);
-
-  // 선택된 말풍선 강조 + 지도 이동 (선택 해제 시에는 현재 위치 유지)
-  const prevSelectedRef = useRef<string | null>(null);
-  useEffect(() => {
-    for (const [id, { el, overlay }] of bubblesRef.current) {
-      const selected = id === selectedId;
-      const isMuted = el.dataset["sold"] === "true";
-      el.dataset["selected"] = String(selected);
-      overlay.setZIndex(selected ? 10 : 1);
-      el.style.transform = selected ? "scale(0.75)" : "scale(0.67)";
-      el.style.backgroundColor = isMuted ? "#64748b" : "#2563eb";
-      el.style.border = selected
-        ? "2px solid #0f172a"
-        : isMuted
-          ? "1px solid #475569"
-          : "1px solid #1d4ed8";
-    }
-    const target = selectedId ? bubblesRef.current.get(selectedId) : undefined;
     const kakao = kakaoRef.current;
-    if (selectedId && selectedId !== prevSelectedRef.current && target && kakao && mapRef.current) {
-      mapRef.current.panTo(new kakao.maps.LatLng(target.lat, target.lng));
-    }
-    prevSelectedRef.current = selectedId;
-  }, [selectedId, status, data]);
+    if (!map || !kakao) return;
 
-  // 검색창에서 지역·지하철역·학교 선택 시 해당 좌표로 이동
+    lastFocusSeqRef.current = focusLocation.seq;
+    userInteractedRef.current = true;
+    prevSelectedRef.current = selectedIdRef.current;
+    moveMapTo(map, kakao, focusLocation.lat, focusLocation.lng, focusLocation.level);
+    syncRef.current();
+  }, [focusLocation, status]);
+
+  // 6) 선택된 말풍선 강조 + 지도 이동 (맵 준비 전에는 prevSelectedRef 를 선반영하지 않음)
   useEffect(() => {
-    if (!focusLocation || !mapRef.current || !kakaoRef.current) return;
-    const pos = new kakaoRef.current.maps.LatLng(focusLocation.lat, focusLocation.lng);
-    if (typeof focusLocation.level === "number") {
-      mapRef.current.setLevel(focusLocation.level);
+    for (const [id, entry] of bubblesRef.current) {
+      applyBubbleVisual(entry.el, entry.overlay, id === selectedId);
     }
-    mapRef.current.panTo(pos);
-  }, [focusLocation]);
+    if (status !== "ready" || !mapRef.current || !kakaoRef.current) return;
 
-  // 탭 전환으로 다시 보일 때 지도 크기 재계산
+    if (!selectedId) {
+      prevSelectedRef.current = null;
+      return;
+    }
+
+    if (selectedId !== prevSelectedRef.current) {
+      const coords =
+        processedData?.displayCoords.get(selectedId) ??
+        (() => {
+          const apt = processedData?.aptById.get(selectedId);
+          return apt && isValidKoreaCoord(apt.lat, apt.lng) ? { lat: apt.lat, lng: apt.lng } : null;
+        })();
+
+      if (coords) {
+        userInteractedRef.current = true;
+        moveMapTo(mapRef.current, kakaoRef.current, coords.lat, coords.lng);
+        syncRef.current();
+        const entry = bubblesRef.current.get(selectedId);
+        if (entry) applyBubbleVisual(entry.el, entry.overlay, true);
+      }
+      prevSelectedRef.current = selectedId;
+    }
+  }, [selectedId, status, processedData]);
+
+  // 7) 탭 전환으로 다시 보일 때 지도 크기 재계산 및 말풍선 동기화
   useEffect(() => {
     if (!visible) return;
     const raf = requestAnimationFrame(() => {
       mapRef.current?.relayout();
+      syncRef.current();
     });
     return () => cancelAnimationFrame(raf);
   }, [visible]);
@@ -561,7 +753,7 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect, focusLoca
                     </span>
                   </span>
                   <span className="shrink-0 rounded-md bg-primary px-2 py-1 text-sm font-bold text-primary-foreground">
-                    {bubblePrice(data, apt.id, chartCacheMap)}
+                    {data ? bubblePrice(data, apt.id, chartCacheMap) : "-"}
                   </span>
                 </button>
               </li>
@@ -585,8 +777,8 @@ function createBubble(
   if (isMuted) el.dataset["sold"] = "true";
   el.setAttribute("aria-label", `${apt.name} ${priceText} 상세 보기`);
 
-  // 보유중: 파란색 계열 / 매도완료(퇴직 시 보유 포함): 회색 계열 + 2/3 축소 크기
-  const isSelected = el.dataset["selected"] === "true";
+  // v37 대비 1.5배 확대: 0.67 * 1.5 ≈ 1.00 (선명한 1:1 픽셀 렌더링)
+  // 보유중: 파란색 계열 / 매도완료(퇴직 시 보유 포함): 회색 계열
   Object.assign(el.style, {
     display: "inline-flex",
     flexDirection: "column",
@@ -604,7 +796,7 @@ function createBubble(
     visibility: "visible",
     cursor: "pointer",
     whiteSpace: "nowrap",
-    transform: isSelected ? "scale(0.74)" : "scale(0.67)",
+    transform: "scale(1)",
     transformOrigin: "50% 100%",
   });
 

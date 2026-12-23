@@ -4,6 +4,44 @@ import type { Trade } from "@/lib/real-price";
 import { supabase } from "@/integrations/supabase/client";
 
 const PAGE = 1000;
+const DATASET_CACHE_KEY = "assembly-apt-dataset-v1";
+
+interface CachedDatasetPayload {
+  updatedAt: number;
+  data: Dataset;
+}
+
+export function readCachedDataset(): CachedDatasetPayload | undefined {
+  if (typeof window === "undefined") return undefined;
+  try {
+    const raw = window.localStorage.getItem(DATASET_CACHE_KEY);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as Partial<CachedDatasetPayload>;
+    if (
+      !parsed ||
+      typeof parsed.updatedAt !== "number" ||
+      !parsed.data ||
+      !Array.isArray(parsed.data.members) ||
+      !Array.isArray(parsed.data.apartments) ||
+      !Array.isArray(parsed.data.holdings)
+    ) {
+      return undefined;
+    }
+    return { updatedAt: parsed.updatedAt, data: parsed.data };
+  } catch {
+    return undefined;
+  }
+}
+
+export function saveCachedDataset(data: Dataset): void {
+  if (typeof window === "undefined") return;
+  try {
+    const payload: CachedDatasetPayload = { updatedAt: Date.now(), data };
+    window.localStorage.setItem(DATASET_CACHE_KEY, JSON.stringify(payload));
+  } catch {
+    // 저장 용량 초과 또는 시크릿 모드 차단 시 무시
+  }
+}
 
 // 한 번에 최대 1000행만 내려오므로 끝까지 나눠서 읽습니다.
 async function readAll<T>(
@@ -36,7 +74,7 @@ export async function fetchDataset(): Promise<Dataset> {
     ),
   ]);
 
-  return {
+  const result: Dataset = {
     members: members.map((m) => ({
       id: m.id,
       name: m.name,
@@ -58,12 +96,16 @@ export async function fetchDataset(): Promise<Dataset> {
       recentDealDate: h.recent_deal_date,
     })),
   };
+
+  saveCachedDataset(result);
+  return result;
 }
 
 export const datasetQuery = queryOptions({
   queryKey: ["dataset"],
   queryFn: fetchDataset,
-  staleTime: 60_000,
+  staleTime: 5 * 60_000,
+  gcTime: 30 * 60_000,
 });
 
 
@@ -75,7 +117,7 @@ export interface CompactChartPoint {
 
 /**
  * 사전 생성된 모든 아파트의 20년 실거래가 차트 캐시(`apartment_chart_cache`)를
- * 앱 시작 시 백그라운드에서 1회 프리로드합니다. (말풍선 클릭 시 0ms 즉시 렌더링)
+ * 앱 초기 지도 로딩 이후 백그라운드에서 1회 프리로드합니다.
  */
 export async function fetchAllChartCaches(): Promise<Map<string, Trade[]>> {
   const map = new Map<string, Trade[]>();

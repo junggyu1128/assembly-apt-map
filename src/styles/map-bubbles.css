@@ -1,4 +1,4 @@
-/* 모바일 지도 밝기 보정 및 말풍선 2/3 축소 (보유중: 파란색, 매도완료: 회색) */
+/* 모바일 지도 밝기 보정 및 말풍선 1.5배 확대 복원 (보유중: 파란색, 매도완료: 회색) */
 .kakao-map-brighten,
 .kakao-map-brighten > div {
   filter: brightness(1.06) contrast(1.03) saturate(0.95);
@@ -15,7 +15,7 @@
   background-color: #2563eb !important;
   border: 1px solid #1d4ed8 !important;
   color: #ffffff !important;
-  transform: scale(0.67);
+  transform: scale(1);
   transform-origin: 50% 100%;
 }
 
@@ -25,7 +25,7 @@
 }
 
 .price-bubble[data-selected="true"] {
-  transform: scale(0.75);
+  transform: scale(1.12);
   border-color: #0f172a !important;
 }
 

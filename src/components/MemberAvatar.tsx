@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 
 interface MemberAvatarProps {
@@ -29,7 +29,32 @@ function isBlockedPhotoHost(url?: string | null): boolean {
   return low.includes("pstatic.net") || low.includes("naver.net");
 }
 
-/** 국회의원 프로필 원형 아바타 (공식 출처 사진만 표시, 클릭 시 사진만 크게 확대) */
+/**
+ * 국회 공식 사진 URL에서 썸네일(/thumb/) 대신 고해상도 원본 경로 후보를 우선 생성합니다.
+ * 원본 경로가 없으면 다음 후보(기존 URL 등)로 자동 폴백합니다.
+ */
+function buildHighResPhotoCandidates(url: string): string[] {
+  const list: string[] = [];
+  const push = (u: string) => {
+    if (u && !list.includes(u)) list.push(u);
+  };
+
+  if (url.includes("/openassm/new/thumb/")) {
+    push(url.replace("/openassm/new/thumb/", "/openassm/new/"));
+  }
+  if (url.includes("/openassm/thumb/")) {
+    push(url.replace("/openassm/thumb/", "/openassm/"));
+  }
+  // 22대 등 32자리 해시 파일명이 /new/ 없이 /openassm/{hash}.jpg 로 저장된 경우 /openassm/new/ 우선 시도
+  const hexMatch = url.match(/\/openassm\/([a-f0-9]{32}\.[a-z0-9]+)(?:\?.*)?$/i);
+  if (hexMatch && hexMatch[1]) {
+    push(url.replace(`/openassm/${hexMatch[1]}`, `/openassm/new/${hexMatch[1]}`));
+  }
+  push(url);
+  return list;
+}
+
+/** 국회의원 프로필 원형 아바타 (공식 출처 사진만 표시, 클릭 시 고해상도 사진 확대) */
 export function MemberAvatar({
   name,
   party,
@@ -39,15 +64,27 @@ export function MemberAvatar({
 }: MemberAvatarProps) {
   const [failed, setFailed] = useState(false);
   const [zoomed, setZoomed] = useState(false);
+  const [candidateIdx, setCandidateIdx] = useState(0);
+  const [naturalWidth, setNaturalWidth] = useState<number | null>(null);
+
   const dim = size === "sm" ? "size-8 text-xs" : "size-10 text-sm";
   const hasValidPhoto = Boolean(photoUrl && !isBlockedPhotoHost(photoUrl) && !failed);
+  const highResCandidates = useMemo(
+    () => (photoUrl ? buildHighResPhotoCandidates(photoUrl) : []),
+    [photoUrl],
+  );
+  const zoomedSrc = highResCandidates[candidateIdx] ?? photoUrl ?? "";
 
   useEffect(() => {
     setFailed(false);
+    setCandidateIdx(0);
+    setNaturalWidth(null);
   }, [photoUrl]);
 
   useEffect(() => {
     if (!zoomed) return;
+    setCandidateIdx(0);
+    setNaturalWidth(null);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setZoomed(false);
     };
@@ -56,6 +93,12 @@ export function MemberAvatar({
   }, [zoomed]);
 
   if (hasValidPhoto && photoUrl) {
+    // 원본 해상도가 작은 역대 의원 사진은 1.4배 이상 억지로 늘리지 않아 뭉개짐을 방지
+    const maxDisplayWidth =
+      naturalWidth !== null && naturalWidth > 0 && naturalWidth < 280
+        ? `${Math.round(naturalWidth * 1.4)}px`
+        : "min(88vw, 420px)";
+
     const modal =
       zoomed && typeof document !== "undefined"
         ? createPortal(
@@ -67,25 +110,37 @@ export function MemberAvatar({
                 e.stopPropagation();
                 setZoomed(false);
               }}
-              className="fixed inset-0 z-[120] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+              className="fixed inset-0 z-[9995] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
             >
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="relative flex max-w-sm flex-col items-center rounded-2xl bg-card p-3 shadow-2xl"
+                className="relative flex flex-col items-center rounded-2xl bg-card p-2.5 shadow-2xl"
               >
                 <button
                   type="button"
                   onClick={() => setZoomed(false)}
                   aria-label="사진 닫기"
-                  className="absolute right-2 top-2 z-10 rounded-full bg-black/60 p-1.5 text-white transition-colors hover:bg-black/80"
+                  className="absolute right-2 top-2 z-10 rounded-full bg-black/65 p-1.5 text-white transition-colors hover:bg-black/85"
                 >
                   <X className="size-4" />
                 </button>
                 <img
-                  src={photoUrl}
+                  src={zoomedSrc}
                   alt={`${name} 의원 프로필 사진`}
                   referrerPolicy="no-referrer"
-                  className="max-h-[75vh] w-full max-w-[320px] rounded-xl bg-muted object-contain"
+                  decoding="async"
+                  onLoad={(e) => {
+                    const nw = e.currentTarget.naturalWidth;
+                    if (nw > 0) setNaturalWidth(nw);
+                  }}
+                  onError={() => {
+                    setNaturalWidth(null);
+                    setCandidateIdx((prev) =>
+                      prev + 1 < highResCandidates.length ? prev + 1 : prev,
+                    );
+                  }}
+                  style={{ maxWidth: maxDisplayWidth }}
+                  className="h-auto max-h-[78vh] w-auto min-w-[140px] rounded-xl bg-muted object-contain"
                 />
               </div>
             </div>,
@@ -114,6 +169,7 @@ export function MemberAvatar({
             src={photoUrl}
             alt={`${name} 의원 프로필 사진`}
             loading="lazy"
+            decoding="async"
             referrerPolicy="no-referrer"
             onError={() => setFailed(true)}
             className="h-full w-full object-cover object-top"
