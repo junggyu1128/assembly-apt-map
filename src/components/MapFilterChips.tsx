@@ -1,286 +1,269 @@
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronDown, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import type { Dataset, HoldingStatus } from "@/data/holdings";
-import { latestAssemblyTerm, partyList, type MapFilterState } from "@/lib/holdings";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Dataset } from "@/data/holdings";
+import { latestAssemblyTerm, type MapFilterState } from "@/lib/holdings";
 
 interface MapFilterChipsProps {
   data: Dataset;
   filter: MapFilterState;
-  onChange: () => void;
+  onChange?: () => void;
 }
 
+type OpenMenu = "scope" | "status" | "party" | null;
+
 export function MapFilterChips({ data, filter, onChange }: MapFilterChipsProps) {
-  const [openMenu, setOpenMenu] = useState<"scope" | "status" | "party" | null>(null);
-  const navRef = useRef<HTMLElement>(null);
   const navigate = useNavigate();
-  const parties = partyList(data);
-  const currentTerm = latestAssemblyTerm(data);
+  const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
+  const hostRef = useRef<HTMLDivElement>(null);
+  const currentTerm = useMemo(() => latestAssemblyTerm(data), [data]);
+
+  const parties = useMemo(() => {
+    const set = new Set<string>();
+    for (const m of data.members) {
+      const p = (m.party ?? "").trim();
+      if (p && p !== "미기재" && p !== "미분류") set.add(p);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "ko"));
+  }, [data.members]);
 
   useEffect(() => {
     if (!openMenu) return;
-    const onOutside = (e: MouseEvent) => {
-      if (navRef.current && !navRef.current.contains(e.target as Node)) {
+    const onDown = (e: MouseEvent) => {
+      if (hostRef.current && !hostRef.current.contains(e.target as Node)) {
         setOpenMenu(null);
       }
     };
-    document.addEventListener("mousedown", onOutside);
-    return () => document.removeEventListener("mousedown", onOutside);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenMenu(null);
+    };
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
   }, [openMenu]);
 
-  const applyFilter = (next: Partial<MapFilterState>) => {
-    const merged: MapFilterState = { ...filter, ...next };
-    const search = {
-      ...(merged.scope === "all" ? { scope: "all" as const } : {}),
-      ...(merged.status === "보유"
-        ? { show: "held" as const }
-        : merged.status === "매도"
-          ? { show: "sold" as const }
-          : merged.status === "퇴직 시 보유"
-            ? { show: "retired" as const }
-            : {}),
-      ...(merged.party ? { party: merged.party } : {}),
-    };
+  const currentShow: "held" | "sold" | "retired" | undefined =
+    filter.status === "보유"
+      ? "held"
+      : filter.status === "매도"
+        ? "sold"
+        : filter.status === "퇴직 시 보유"
+          ? "retired"
+          : undefined;
+
+  const currentScope: "all" | undefined = filter.scope === "all" ? "all" : undefined;
+
+  const applySearch = (next: {
+    scope?: "all" | undefined;
+    show?: "held" | "sold" | "retired" | undefined;
+    party?: string | undefined;
+  }) => {
     setOpenMenu(null);
-    onChange();
+    onChange?.();
+    const search: Record<string, string> = {};
+    if (next.scope === "all") search["scope"] = "all";
+    if (next.show) search["show"] = next.show;
+    if (next.party) search["party"] = next.party;
     void navigate({ to: "/", search, replace: true });
   };
 
-  const resetAll = () => {
-    setOpenMenu(null);
-    onChange();
-    void navigate({ to: "/", search: {}, replace: true });
-  };
+  const statusLabel =
+    filter.status === "보유"
+      ? "보유여부: 보유"
+      : filter.status === "매도"
+        ? "보유여부: 매도완료"
+        : filter.status === "퇴직 시 보유"
+          ? "보유여부: 퇴직 시 보유"
+          : "보유여부";
 
-  const hasAnySubFilter = filter.scope === "all" || Boolean(filter.status) || Boolean(filter.party);
-
-  const scopeLabel = filter.scope === "all" ? "전체(역대)" : `현직(${currentTerm}대)`;
-  const statusLabel = filter.status ? `보유여부: ${filter.status}` : "보유여부";
+  const scopeLabel = filter.scope === "all" ? "역대 전체" : `현직(${currentTerm}대)`;
   const partyLabel = filter.party ? `정당: ${filter.party}` : "정당";
 
-  const chipBase =
-    "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer";
-  const activeStyle = "border-primary bg-primary text-primary-foreground";
-  const inactiveStyle = "border-border bg-background text-foreground hover:bg-accent";
+  const hasAnyFilter = Boolean(currentScope || currentShow || filter.party);
+
+  // 공통 단일 캡슐 스타일 (배경·모서리를 바깥 컨테이너 1곳에만 지정해 X와 분리되는 현상 원천 차단)
+  const pillBase =
+    "inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full border text-xs font-semibold transition-colors";
+  const pillInactive = `${pillBase} border-border bg-background text-foreground hover:bg-accent`;
+  const pillActive = `${pillBase} border-primary bg-primary text-primary-foreground`;
 
   return (
-    <nav
-      ref={navRef}
-      aria-label="지도 필터"
-      className="relative z-30 flex shrink-0 flex-wrap items-center gap-1.5 border-b bg-background px-3 py-2"
+    <div
+      ref={hostRef}
+      className="relative flex items-center gap-1.5 overflow-x-auto border-b bg-background px-3 py-2"
     >
-      {/* 1. 기준 범위 드롭다운: 현직(22대) / 전체(역대 포함) */}
-      <div className="relative">
+      {/* 1) 기준 범위 (현직 / 역대 전체) */}
+      <div className="relative shrink-0">
         <button
           type="button"
+          onClick={() => setOpenMenu(openMenu === "scope" ? null : "scope")}
           aria-expanded={openMenu === "scope"}
-          onClick={() => setOpenMenu((cur) => (cur === "scope" ? null : "scope"))}
-          className={`${chipBase} ${filter.scope === "all" ? activeStyle : inactiveStyle}`}
+          className={`${currentScope ? pillActive : pillInactive} gap-1 px-3`}
         >
           <span>{scopeLabel}</span>
-          <ChevronDown
-            className={`size-3.5 transition-transform ${openMenu === "scope" ? "rotate-180" : ""}`}
-          />
+          <ChevronDown className="size-3.5 opacity-80" />
         </button>
 
         {openMenu === "scope" && (
-          <div
-            role="menu"
-            className="absolute left-0 top-full z-50 mt-1.5 min-w-[164px] overflow-hidden rounded-xl border bg-popover p-1 shadow-lg"
-          >
+          <div className="absolute left-0 top-9 z-50 min-w-[140px] rounded-xl border border-border bg-card p-1 shadow-lg">
             <button
               type="button"
-              role="menuitem"
-              onClick={() => applyFilter({ scope: "current" })}
-              className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors ${
-                filter.scope === "current"
-                  ? "bg-primary/10 text-primary"
-                  : "text-foreground hover:bg-accent"
+              onClick={() => applySearch({ scope: undefined, show: currentShow, party: filter.party })}
+              className={`block w-full rounded-lg px-3 py-2 text-left text-xs font-medium hover:bg-accent ${
+                !currentScope ? "bg-primary/10 font-bold text-primary" : "text-foreground"
               }`}
             >
-              <span>현직 ({currentTerm}대 기본)</span>
-              {filter.scope === "current" && <span className="text-[10px]">●</span>}
+              현직({currentTerm}대)
             </button>
             <button
               type="button"
-              role="menuitem"
-              onClick={() => applyFilter({ scope: "all" })}
-              className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors ${
-                filter.scope === "all"
-                  ? "bg-primary/10 text-primary"
-                  : "text-foreground hover:bg-accent"
+              onClick={() => applySearch({ scope: "all", show: currentShow, party: filter.party })}
+              className={`block w-full rounded-lg px-3 py-2 text-left text-xs font-medium hover:bg-accent ${
+                currentScope === "all" ? "bg-primary/10 font-bold text-primary" : "text-foreground"
               }`}
             >
-              <span>전체 (역대 포함)</span>
-              {filter.scope === "all" && <span className="text-[10px]">●</span>}
+              역대 전체
             </button>
           </div>
         )}
       </div>
 
-      {/* 2. 보유여부 드롭다운 (선택 해제 + 보유중 + 퇴직 시 보유) */}
-      <div className="relative">
-        <div className="inline-flex items-center">
-          <button
-            type="button"
-            aria-expanded={openMenu === "status"}
-            onClick={() => setOpenMenu((cur) => (cur === "status" ? null : "status"))}
-            className={`${chipBase} ${
-              filter.status
-                ? `${activeStyle} rounded-r-none border-r-0 pr-1.5`
-                : inactiveStyle
-            }`}
-          >
-            <span>{statusLabel}</span>
-            {!filter.status && (
-              <ChevronDown
-                className={`size-3.5 transition-transform ${openMenu === "status" ? "rotate-180" : ""}`}
-              />
-            )}
-          </button>
-          {filter.status && (
+      {/* 2) 보유여부 (하나의 단일 파란색 캡슐: 텍스트 클릭=드롭다운, X 클릭=해제) */}
+      <div className="relative shrink-0">
+        {currentShow ? (
+          <div className={`${pillActive} overflow-hidden`}>
             <button
               type="button"
+              onClick={() => setOpenMenu(openMenu === "status" ? null : "status")}
+              aria-expanded={openMenu === "status"}
+              className="inline-flex h-full items-center pl-3 pr-1.5 text-xs font-semibold text-primary-foreground"
+            >
+              <span>{statusLabel}</span>
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                applySearch({ scope: currentScope, show: undefined, party: filter.party });
+              }}
               aria-label="보유여부 필터 해제"
-              onClick={() => applyFilter({ status: undefined })}
-              className="inline-flex items-center rounded-r-full border border-l-0 border-primary bg-primary py-1.5 pl-1 pr-2 text-xs text-primary-foreground transition-colors hover:bg-primary/90 cursor-pointer"
+              className="inline-flex h-full items-center pl-1 pr-2.5 text-primary-foreground/90 hover:text-primary-foreground"
             >
               <X className="size-3.5" />
             </button>
-          )}
-        </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setOpenMenu(openMenu === "status" ? null : "status")}
+            aria-expanded={openMenu === "status"}
+            className={`${pillInactive} gap-1 px-3`}
+          >
+            <span>보유여부</span>
+            <ChevronDown className="size-3.5 opacity-80" />
+          </button>
+        )}
 
         {openMenu === "status" && (
-          <div
-            role="menu"
-            className="absolute left-0 top-full z-50 mt-1.5 min-w-[152px] overflow-hidden rounded-xl border bg-popover p-1 shadow-lg"
-          >
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => applyFilter({ status: undefined })}
-              className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors ${
-                !filter.status
-                  ? "bg-primary/10 text-primary"
-                  : "text-muted-foreground hover:bg-accent hover:text-foreground"
-              }`}
-            >
-              <span>선택 해제 (전체)</span>
-              {!filter.status && <span className="text-[10px]">●</span>}
-            </button>
-            <div className="my-1 h-px bg-border" />
-            {(["보유", "매도", "퇴직 시 보유"] as HoldingStatus[]).map((st) => {
-              const selected = filter.status === st;
-              return (
-                <button
-                  key={st}
-                  type="button"
-                  role="menuitem"
-                  onClick={() => applyFilter({ status: st })}
-                  className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors ${
-                    selected
-                      ? "bg-primary/10 text-primary"
-                      : "text-foreground hover:bg-accent"
-                  }`}
-                >
-                  <span>{st === "보유" ? "보유중" : st === "매도" ? "매도완료" : "퇴직 시 보유"}</span>
-                  {selected && <span className="text-[10px]">●</span>}
-                </button>
-              );
-            })}
+          <div className="absolute left-0 top-9 z-50 min-w-[150px] rounded-xl border border-border bg-card p-1 shadow-lg">
+            {[
+              { label: "전체", value: undefined },
+              { label: "보유", value: "held" as const },
+              { label: "매도완료", value: "sold" as const },
+              { label: "퇴직 시 보유", value: "retired" as const },
+            ].map((opt) => (
+              <button
+                key={opt.label}
+                type="button"
+                onClick={() => applySearch({ scope: currentScope, show: opt.value, party: filter.party })}
+                className={`block w-full rounded-lg px-3 py-2 text-left text-xs font-medium hover:bg-accent ${
+                  currentShow === opt.value ? "bg-primary/10 font-bold text-primary" : "text-foreground"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
         )}
       </div>
 
-      {/* 3. 정당 드롭다운 (선택 해제 + 실제 정당 리스트) */}
-      <div className="relative">
-        <div className="inline-flex items-center">
-          <button
-            type="button"
-            aria-expanded={openMenu === "party"}
-            onClick={() => setOpenMenu((cur) => (cur === "party" ? null : "party"))}
-            className={`${chipBase} ${
-              filter.party
-                ? `${activeStyle} rounded-r-none border-r-0 pr-1.5`
-                : inactiveStyle
-            }`}
-          >
-            <span>{partyLabel}</span>
-            {!filter.party && (
-              <ChevronDown
-                className={`size-3.5 transition-transform ${openMenu === "party" ? "rotate-180" : ""}`}
-              />
-            )}
-          </button>
-          {filter.party && (
+      {/* 3) 정당 (하나의 단일 캡슐) */}
+      <div className="relative shrink-0">
+        {filter.party ? (
+          <div className={`${pillActive} overflow-hidden`}>
             <button
               type="button"
+              onClick={() => setOpenMenu(openMenu === "party" ? null : "party")}
+              aria-expanded={openMenu === "party"}
+              className="inline-flex h-full items-center pl-3 pr-1.5 text-xs font-semibold text-primary-foreground"
+            >
+              <span>{partyLabel}</span>
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                applySearch({ scope: currentScope, show: currentShow, party: undefined });
+              }}
               aria-label="정당 필터 해제"
-              onClick={() => applyFilter({ party: undefined })}
-              className="inline-flex items-center rounded-r-full border border-l-0 border-primary bg-primary py-1.5 pl-1 pr-2 text-xs text-primary-foreground transition-colors hover:bg-primary/90 cursor-pointer"
+              className="inline-flex h-full items-center pl-1 pr-2.5 text-primary-foreground/90 hover:text-primary-foreground"
             >
               <X className="size-3.5" />
             </button>
-          )}
-        </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setOpenMenu(openMenu === "party" ? null : "party")}
+            aria-expanded={openMenu === "party"}
+            className={`${pillInactive} gap-1 px-3`}
+          >
+            <span>정당</span>
+            <ChevronDown className="size-3.5 opacity-80" />
+          </button>
+        )}
 
         {openMenu === "party" && (
-          <div
-            role="menu"
-            className="absolute right-0 top-full z-50 mt-1.5 max-h-64 min-w-[160px] overflow-y-auto rounded-xl border bg-popover p-1 shadow-lg"
-          >
+          <div className="absolute left-0 top-9 z-50 max-h-60 min-w-[160px] overflow-y-auto rounded-xl border border-border bg-card p-1 shadow-lg">
             <button
               type="button"
-              role="menuitem"
-              onClick={() => applyFilter({ party: undefined })}
-              className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors ${
-                !filter.party
-                  ? "bg-primary/10 text-primary"
-                  : "text-muted-foreground hover:bg-accent hover:text-foreground"
+              onClick={() => applySearch({ scope: currentScope, show: currentShow, party: undefined })}
+              className={`block w-full rounded-lg px-3 py-2 text-left text-xs font-medium hover:bg-accent ${
+                !filter.party ? "bg-primary/10 font-bold text-primary" : "text-foreground"
               }`}
             >
-              <span>선택 해제 (전체)</span>
-              {!filter.party && <span className="text-[10px]">●</span>}
+              전체 정당
             </button>
-            <div className="my-1 h-px bg-border" />
-            {parties.length === 0 ? (
-              <p className="px-3 py-2 text-xs text-muted-foreground">등록된 정당이 없습니다</p>
-            ) : (
-              parties.map((party) => {
-                const selected = filter.party === party;
-                return (
-                  <button
-                    key={party}
-                    type="button"
-                    role="menuitem"
-                    onClick={() => applyFilter({ party })}
-                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors ${
-                      selected
-                        ? "bg-primary/10 text-primary"
-                        : "text-foreground hover:bg-accent"
-                    }`}
-                  >
-                    <span>{party}</span>
-                    {selected && <span className="text-[10px]">●</span>}
-                  </button>
-                );
-              })
-            )}
+            {parties.map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => applySearch({ scope: currentScope, show: currentShow, party: p })}
+                className={`block w-full rounded-lg px-3 py-2 text-left text-xs font-medium hover:bg-accent ${
+                  filter.party === p ? "bg-primary/10 font-bold text-primary" : "text-foreground"
+                }`}
+              >
+                {p}
+              </button>
+            ))}
           </div>
         )}
       </div>
 
-      {/* 4. 전체 필터 초기화 버튼 */}
-      {hasAnySubFilter && (
+      {/* 4) 초기화 */}
+      {hasAnyFilter && (
         <button
           type="button"
-          onClick={resetAll}
-          className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-muted px-2.5 py-1.5 text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
+          onClick={() => applySearch({ scope: undefined, show: undefined, party: undefined })}
+          className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-secondary px-3 text-xs font-semibold text-secondary-foreground transition-colors hover:bg-accent"
         >
-          <X className="size-3" />
-          초기화
+          <X className="size-3.5" />
+          <span>초기화</span>
         </button>
       )}
-    </nav>
+    </div>
   );
 }

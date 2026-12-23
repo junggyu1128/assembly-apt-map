@@ -73,7 +73,8 @@ export function canonicalizeBrandName(name: string): string {
   return name
     .toLowerCase()
     .replace(/\([^)]*\)/g, " ")
-    .replace(/e[\s\-·]*편한세상|이[\s\-·]*편한세상/gu, "e편한세상")
+    .replace(/^(?:[가-힣]+구\s+)?[가-힣0-9]+(?:동[0-9]*가?|읍|면|리)\s+(?:산\s*)?\d*(?:-\d+)?\s*/u, "")
+    .replace(/e[\s\-·_]*편한세상|이[\s\-·_]*편한세상/gu, "e편한세상")
     .replace(/i['’\s\-]*park|아이[\s\-·]*파크/gu, "아이파크")
     .replace(/the\s*#|더[\s\-·]*샾|더[\s\-·]*샵/gu, "더샵")
     .replace(/sk[\s\-·]*view|에스케이[\s\-·]*뷰|sk[\s\-·]*뷰/gu, "sk뷰")

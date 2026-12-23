@@ -215,38 +215,6 @@ function Index() {
   return (
     <div className="min-h-dvh bg-secondary">
       <div className="mx-auto flex h-dvh max-w-[480px] flex-col overflow-hidden bg-background shadow-sheet">
-        <style>{`
-          .map-filter-chips-host button,
-          .map-filter-chips-host a {
-            -webkit-tap-highlight-color: transparent;
-          }
-          .map-filter-chips-host button:focus,
-          .map-filter-chips-host a:focus {
-            outline: none;
-          }
-          /* 활성 필터 칩(예: 보유여부: 보유 X) 이중 배경/사각형 겹침 방지 */
-          .map-filter-chips-host [class*="bg-primary"],
-          .map-filter-chips-host [class*="bg-blue-"] {
-            border-radius: 9999px !important;
-            overflow: hidden !important;
-          }
-          .map-filter-chips-host [class*="bg-primary"] button,
-          .map-filter-chips-host [class*="bg-blue-"] button {
-            background-color: transparent !important;
-            border: 0 !important;
-            box-shadow: none !important;
-            border-radius: 9999px !important;
-          }
-          .map-filter-chips-host [aria-pressed="true"],
-          .map-filter-chips-host [aria-current="page"],
-          .map-filter-chips-host [data-active="true"],
-          .map-filter-chips-host [data-status="active"],
-          .map-filter-chips-host a.active,
-          .map-filter-chips-host button.active {
-            border-radius: 9999px !important;
-            overflow: hidden !important;
-          }
-        `}</style>
 
         <header className="flex shrink-0 items-center gap-2 border-b bg-background px-4 py-3">
           <img src="/favicon.png" alt="" className="size-8 shrink-0 object-contain" />
