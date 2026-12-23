@@ -75,13 +75,23 @@ export async function fetchDataset(): Promise<Dataset> {
   ]);
 
   const result: Dataset = {
-    members: members.map((m) => ({
-      id: m.id,
-      name: m.name,
-      party: m.party,
-      terms: m.terms,
-      photoUrl: (m as { photo_url?: string | null }).photo_url ?? null,
-    })),
+    members: members.map((m) => {
+      const rawParty = (m.party ?? "").trim();
+      const isMissing = !rawParty || rawParty === "미기재" || rawParty === "미분류" || rawParty === "null";
+      const terms = Array.isArray(m.terms) ? m.terms : [];
+      let party = rawParty;
+      // DB 정당 누락 의원 임시 보정 (예: 22대 이주영 의원 -> 개혁신당)
+      if (isMissing && m.name === "이주영" && terms.includes(22)) {
+        party = "개혁신당";
+      }
+      return {
+        id: m.id,
+        name: m.name,
+        party,
+        terms,
+        photoUrl: (m as { photo_url?: string | null }).photo_url ?? null,
+      };
+    }),
     apartments,
     holdings: holdings.map((h) => ({
       id: h.id,

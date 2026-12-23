@@ -224,17 +224,18 @@ function Index() {
           .map-filter-chips-host a:focus {
             outline: none;
           }
-          /* 활성 필터 칩(예: 보유여부: 보유 X)이 이중 라운드/사각형으로 겹쳐 보이는 현상 방지 */
-          .map-filter-chips-host .rounded-full.bg-primary,
-          .map-filter-chips-host [class*="rounded-full"][class*="bg-primary"],
-          .map-filter-chips-host [class*="bg-primary"]:has(> button) {
+          /* 활성 필터 칩(예: 보유여부: 보유 X) 이중 배경/사각형 겹침 방지 */
+          .map-filter-chips-host [class*="bg-primary"],
+          .map-filter-chips-host [class*="bg-blue-"] {
             border-radius: 9999px !important;
             overflow: hidden !important;
           }
-          .map-filter-chips-host [class*="bg-primary"]:has(> button) > button {
-            border-radius: 0 !important;
-            box-shadow: none !important;
+          .map-filter-chips-host [class*="bg-primary"] button,
+          .map-filter-chips-host [class*="bg-blue-"] button {
+            background-color: transparent !important;
             border: 0 !important;
+            box-shadow: none !important;
+            border-radius: 9999px !important;
           }
           .map-filter-chips-host [aria-pressed="true"],
           .map-filter-chips-host [aria-current="page"],

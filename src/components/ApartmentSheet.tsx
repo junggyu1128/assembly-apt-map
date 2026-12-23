@@ -224,11 +224,29 @@ export function ApartmentSheet({ data, apartmentId, onClose, onSelectMember }: A
             <div className="min-w-0">
               <h2 className="truncate text-lg font-bold text-foreground">{apartment.name}</h2>
               <p className="truncate text-xs text-muted-foreground">{apartment.address}</p>
+            </div>
+            <div className="flex shrink-0 flex-col items-end gap-1.5">
+              <div className="flex items-center gap-1.5">
+                <ShareButton
+                  title={`${apartment.name} | 정치인따라강남가자`}
+                  text={`${apartment.name} (${apartment.address}) 국회의원 보유·실거래가 정보`}
+                  url={`/?apt=${encodeURIComponent(apartment.id)}`}
+                  label="공유"
+                />
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="닫기"
+                  className="shrink-0 rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                >
+                  <X className="size-5" />
+                </button>
+              </div>
               <a
                 href={getHogangnonoUrl(apartment.name, apartment.address)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="mt-2 inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
+                className="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
               >
                 <span>호갱노노 바로가기</span>
                 <ExternalLink className="size-3.5 shrink-0" />
@@ -236,22 +254,6 @@ export function ApartmentSheet({ data, apartmentId, onClose, onSelectMember }: A
                   <span className="text-[10px] font-normal text-primary/80">(검색)</span>
                 )}
               </a>
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <ShareButton
-                title={`${apartment.name} | 정치인따라강남가자`}
-                text={`${apartment.name} (${apartment.address}) 국회의원 보유·실거래가 정보`}
-                url={`/?apt=${encodeURIComponent(apartment.id)}`}
-                label="공유"
-              />
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="닫기"
-                className="shrink-0 rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-              >
-                <X className="size-5" />
-              </button>
             </div>
           </div>
 
