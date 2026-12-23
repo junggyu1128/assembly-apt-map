@@ -29,9 +29,11 @@ interface ApartmentSheetProps {
   data: Dataset;
   apartmentId: string | null;
   onClose: () => void;
+  /** 국회의원 보유 내역에서 의원 클릭 시 국회의원별 조회 탭으로 연동 */
+  onSelectMember?: (memberId: string, memberName: string) => void;
 }
 
-export function ApartmentSheet({ data, apartmentId, onClose }: ApartmentSheetProps) {
+export function ApartmentSheet({ data, apartmentId, onClose, onSelectMember }: ApartmentSheetProps) {
   const apartment = data.apartments.find((a) => a.id === apartmentId);
   const list = apartment ? holdingsForApartment(data, apartment.id) : [];
   const dbRecent = apartment ? recentTradesForApartment(data, apartment.id) : [];
@@ -133,13 +135,26 @@ export function ApartmentSheet({ data, apartmentId, onClose }: ApartmentSheetPro
               photoUrl={h.member.photoUrl}
               size="sm"
             />
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="text-base font-bold text-foreground">{h.member.name}</span>
-            <span className="rounded bg-secondary px-1.5 py-0.5 text-xs font-medium text-secondary-foreground">
-              {h.member.party}
-            </span>
-            <span className="text-xs text-muted-foreground">{formatTerms(h.member.terms)}</span>
-            </div>
+            <button
+              type="button"
+              onClick={() => onSelectMember?.(h.member.id, h.member.name)}
+              disabled={!onSelectMember}
+              className={`flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-left ${
+                onSelectMember ? "group cursor-pointer rounded-md px-1 py-0.5 -mx-1 transition-colors hover:bg-accent" : ""
+              }`}
+              title={onSelectMember ? `${h.member.name} 의원 상세 조회로 이동` : undefined}
+            >
+              <span className="text-base font-bold text-foreground group-hover:text-primary group-hover:underline">
+                {h.member.name}
+              </span>
+              <span className="rounded bg-secondary px-1.5 py-0.5 text-xs font-medium text-secondary-foreground">
+                {h.member.party}
+              </span>
+              <span className="text-xs text-muted-foreground">{formatTerms(h.member.terms)}</span>
+              {onSelectMember && (
+                <span className="text-[11px] font-semibold text-primary">상세 ›</span>
+              )}
+            </button>
           </div>
           <StatusBadge status={h.status} date={h.date} />
         </div>
@@ -147,7 +162,7 @@ export function ApartmentSheet({ data, apartmentId, onClose }: ApartmentSheetPro
         {/* 현재 기준 추정 시세차익 배너 */}
         <div className="mt-3 flex items-center justify-between rounded-lg bg-muted/70 px-3 py-2 text-xs">
           <span className="text-muted-foreground">
-            {h.status === "매도" ? "매도 확정 차액 (매도가 - 매수가)" : "예상차액 (최근실거래가 - 매수가)"}
+            {h.status === "매도" ? "신고가 기준 차액 (매도 - 최초신고)" : "신고가 대비 추정 차액 (실거래 - 신고가)"}
           </span>
           {val.isRecentTrade ? (
             <span
@@ -159,7 +174,7 @@ export function ApartmentSheet({ data, apartmentId, onClose }: ApartmentSheetPro
                     : "text-foreground"
               }`}
             >
-              {val.isRealized ? `${formatPriceDiff(val.diffEok)} (매도가 ${formatPrice(val.currentEok)})` : `${formatPriceDiff(val.diffEok)} (최근실거래 ${formatPrice(val.currentEok)})`}
+              {val.isRealized ? `${formatPriceDiff(val.diffEok)} (매도신고 ${formatPrice(val.currentEok)})` : `${formatPriceDiff(val.diffEok)} (최근실거래 ${formatPrice(val.currentEok)})`}
             </span>
           ) : (
             <span className="font-medium text-muted-foreground">
@@ -167,6 +182,9 @@ export function ApartmentSheet({ data, apartmentId, onClose }: ApartmentSheetPro
             </span>
           )}
         </div>
+        <p className="mt-1 text-[10px] leading-snug text-muted-foreground">
+          * 신고가액은 공시가격 기준일 수 있어 실제 매입가 및 실현 차익과 다릅니다.
+        </p>
 
         <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
           <Field

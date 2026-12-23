@@ -79,34 +79,43 @@ export interface CompactChartPoint {
  */
 export async function fetchAllChartCaches(): Promise<Map<string, Trade[]>> {
   const map = new Map<string, Trade[]>();
+  const CACHE_PAGE = 200;
   try {
-    const rows = await readAll<{ apartment_id: string; points: CompactChartPoint[] }>((from, to) =>
-      (supabase as unknown as {
+    for (let from = 0; ; from += CACHE_PAGE) {
+      const { data: rows, error } = await (supabase as unknown as {
         from: (t: string) => {
           select: (c: string) => {
-            range: (f: number, t: number) => PromiseLike<{ data: { apartment_id: string; points: CompactChartPoint[] }[] | null; error: { message: string } | null }>;
+            order: (col: string) => {
+              range: (f: number, t: number) => PromiseLike<{
+                data: { apartment_id: string; points: CompactChartPoint[] }[] | null;
+                error: { message: string } | null;
+              }>;
+            };
           };
         };
       })
         .from("apartment_chart_cache")
         .select("apartment_id, points")
-        .range(from, to),
-    );
-    for (const r of rows) {
-      if (!Array.isArray(r.points) || r.points.length === 0) continue;
-      map.set(
-        r.apartment_id,
-        r.points.map((pt) => ({
-          name: "",
-          area: Number(pt.a),
-          price: Number(pt.p),
-          date: pt.d,
-          floor: null,
-        })),
-      );
+        .order("apartment_id")
+        .range(from, from + CACHE_PAGE - 1);
+      if (error || !rows || rows.length === 0) break;
+      for (const r of rows) {
+        if (!Array.isArray(r.points) || r.points.length === 0) continue;
+        map.set(
+          r.apartment_id,
+          r.points.map((pt) => ({
+            name: "",
+            area: Number(pt.a),
+            price: Number(pt.p),
+            date: pt.d,
+            floor: null,
+          })),
+        );
+      }
+      if (rows.length < CACHE_PAGE) break;
     }
   } catch {
-    // 테이블 미생성 시 빈 맵 반환 (기존 폴백 유지)
+    // 테이블 미생성 시 빈 맵 반환
   }
   return map;
 }

@@ -315,9 +315,11 @@ interface KakaoMapProps {
   selectedId: string | null;
   visible: boolean;
   onSelect: (id: string | null) => void;
+  /** 검색창에서 지역·지하철역·학교 선택 시 지도 이동용 좌표 */
+  focusLocation?: { lat: number; lng: number; level?: number; seq: number } | null;
 }
 
-export function KakaoMap({ data, shown, selectedId, visible, onSelect }: KakaoMapProps) {
+export function KakaoMap({ data, shown, selectedId, visible, onSelect, focusLocation }: KakaoMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<KakaoMapInstance | null>(null);
   const kakaoRef = useRef<KakaoNamespace | null>(null);
@@ -329,6 +331,10 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect }: KakaoMa
   );
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const selectedIdRef = useRef(selectedId);
+  selectedIdRef.current = selectedId;
+  const focusLocationRef = useRef(focusLocation);
+  focusLocationRef.current = focusLocation;
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [attempt, setAttempt] = useState(0);
   // 카카오는 지금 열려 있는 주소로 등록 여부를 확인하므로, 실패 시 그 주소를 그대로 보여줍니다.
@@ -410,8 +416,11 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect }: KakaoMa
         const recenterCheongdam = () => {
           if (cancelled || mapRef.current !== map) return;
           map.relayout();
-          map.setCenter(cheongdamCenter);
-          map.setLevel(5);
+          // 공유 링크(apt=)나 검색 이동으로 이미 특정 위치로 간 경우에는 청담동으로 덮어쓰지 않음
+          if (!selectedIdRef.current && !focusLocationRef.current) {
+            map.setCenter(cheongdamCenter);
+            map.setLevel(5);
+          }
         };
         requestAnimationFrame(recenterCheongdam);
         setTimeout(recenterCheongdam, 180);
@@ -457,10 +466,16 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect }: KakaoMa
   useEffect(() => {
     for (const [id, { el, overlay }] of bubblesRef.current) {
       const selected = id === selectedId;
+      const isMuted = el.dataset["sold"] === "true";
       el.dataset["selected"] = String(selected);
       overlay.setZIndex(selected ? 10 : 1);
-      el.style.transform = selected ? "scale(1.08)" : "scale(1)";
-      el.style.borderColor = selected ? "#0f766e" : "rgba(15, 23, 42, 0.12)";
+      el.style.transform = selected ? "scale(0.75)" : "scale(0.67)";
+      el.style.backgroundColor = isMuted ? "#64748b" : "#2563eb";
+      el.style.border = selected
+        ? "2px solid #0f172a"
+        : isMuted
+          ? "1px solid #475569"
+          : "1px solid #1d4ed8";
     }
     const target = selectedId ? bubblesRef.current.get(selectedId) : undefined;
     const kakao = kakaoRef.current;
@@ -470,16 +485,31 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect }: KakaoMa
     prevSelectedRef.current = selectedId;
   }, [selectedId, status, data]);
 
+  // 검색창에서 지역·지하철역·학교 선택 시 해당 좌표로 이동
+  useEffect(() => {
+    if (!focusLocation || !mapRef.current || !kakaoRef.current) return;
+    const pos = new kakaoRef.current.maps.LatLng(focusLocation.lat, focusLocation.lng);
+    if (typeof focusLocation.level === "number") {
+      mapRef.current.setLevel(focusLocation.level);
+    }
+    mapRef.current.panTo(pos);
+  }, [focusLocation]);
+
   // 탭 전환으로 다시 보일 때 지도 크기 재계산
   useEffect(() => {
-    if (visible) mapRef.current?.relayout();
+    if (!visible) return;
+    const raf = requestAnimationFrame(() => {
+      mapRef.current?.relayout();
+    });
+    return () => cancelAnimationFrame(raf);
   }, [visible]);
 
   return (
     <div className="relative h-full w-full bg-neutral-100">
       <div
         ref={containerRef}
-        className="h-full w-full brightness-105 contrast-[1.03] saturate-[0.95]"
+        className="h-full w-full"
+        style={{ filter: "brightness(1.06) contrast(1.03) saturate(0.95)" }}
         aria-label="국회의원 보유 아파트 지도"
       />
 
@@ -555,6 +585,8 @@ function createBubble(
   if (isMuted) el.dataset["sold"] = "true";
   el.setAttribute("aria-label", `${apt.name} ${priceText} 상세 보기`);
 
+  // 보유중: 파란색 계열 / 매도완료(퇴직 시 보유 포함): 회색 계열 + 2/3 축소 크기
+  const isSelected = el.dataset["selected"] === "true";
   Object.assign(el.style, {
     display: "inline-flex",
     flexDirection: "column",
@@ -566,18 +598,40 @@ function createBubble(
     lineHeight: "1.15",
     backgroundColor: isMuted ? "#64748b" : "#2563eb",
     border: isMuted ? "1px solid #475569" : "1px solid #1d4ed8",
+    boxShadow: "0 2px 6px rgba(15, 23, 42, 0.22)",
     color: "#ffffff",
-    transform: "scale(0.67)",
+    opacity: "1",
+    visibility: "visible",
+    cursor: "pointer",
+    whiteSpace: "nowrap",
+    transform: isSelected ? "scale(0.74)" : "scale(0.67)",
     transformOrigin: "50% 100%",
   });
 
   const name = document.createElement("span");
   name.className = "price-bubble-name";
   name.textContent = formatBubbleApartmentName(apt.name, apt.address) || apt.name;
+  Object.assign(name.style, {
+    display: "block",
+    fontSize: "9px",
+    fontWeight: "600",
+    color: isMuted ? "#e2e8f0" : "#dbeafe",
+    maxWidth: "84px",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  });
 
   const price = document.createElement("span");
   price.className = "price-bubble-price";
   price.textContent = priceText || "실거래 없음";
+  Object.assign(price.style, {
+    display: "block",
+    fontSize: "10px",
+    fontWeight: "800",
+    color: "#ffffff",
+    whiteSpace: "nowrap",
+  });
 
   el.append(name, price);
   el.addEventListener("click", (event) => {
@@ -586,5 +640,3 @@ function createBubble(
   });
   return { el, priceEl: price };
 }
-
-
