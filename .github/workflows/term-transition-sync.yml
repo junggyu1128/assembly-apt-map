@@ -1,0 +1,31 @@
+name: Assembly Term Transition (총선 직후 현직/전직 자동 전환)
+
+on:
+  schedule:
+    # 매월 15일 한국시간(KST) 새벽 5시 30분 (총선 직후 5월 임기 개시 시점 자동 감지)
+    - cron: '30 20 14 * *'
+  workflow_dispatch:
+
+jobs:
+  sync-term-transition:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install requests
+
+      - name: Detect new assembly term and update active/former status
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          ASSEMBLY_API_KEY: ${{ secrets.ASSEMBLY_API_KEY }}
+          SYNC_MODE: 'term'
+        run: python scripts/sync_assembly_members.py
