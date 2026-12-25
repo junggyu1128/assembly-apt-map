@@ -8,6 +8,9 @@ import { MapFilterChips } from "@/components/MapFilterChips";
 import { MapSearchBar, type FocusLocation } from "@/components/MapSearchBar";
 import { MemberSearch } from "@/components/MemberSearch";
 import { NoticeDialog } from "@/components/NoticeDialog";
+import { SupportRequestModal } from "@/components/SupportRequestModal";
+// 푸터 JSX 내부에 배치
+<SupportRequestModal />
 import {
   DEFAULT_PRICE_RANGE,
   PriceRangeFilter,
