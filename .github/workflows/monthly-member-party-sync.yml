@@ -1,0 +1,31 @@
+name: Monthly Member Party Sync (월 1회 정당/변동사항 자동 업데이트)
+
+on:
+  schedule:
+    # 매월 1일 한국시간(KST) 새벽 5시 = UTC 전날 20:00
+    - cron: '0 20 1 * *'
+  workflow_dispatch:
+
+jobs:
+  sync-member-parties:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install requests
+
+      - name: Sync member parties from Open Assembly API
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          ASSEMBLY_API_KEY: ${{ secrets.ASSEMBLY_API_KEY }}
+          SYNC_MODE: 'party'
+        run: python scripts/sync_assembly_members.py
