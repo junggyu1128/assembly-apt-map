@@ -7,6 +7,7 @@ import { geocodeAddress, isGenericApartmentName, resolveApartmentFromAddress } f
 import { StatusBadge } from "@/components/StatusBadge";
 import { DISCLAIMER } from "@/data/holdings";
 import { supabase } from "@/integrations/supabase/client";
+import { AdminSupportRequests } from "@/components/AdminSupportRequests";
 import { AnnualAssetUpload } from "@/components/AnnualAssetUpload";
 import { allHoldings, formatManwon, formatPrice, formatTerms } from "@/lib/holdings";
 import { datasetQuery } from "@/lib/holdings-data";
@@ -25,6 +26,10 @@ export const Route = createFileRoute("/_authenticated/admin")({
 });
 
 const UNLOCK_KEY = "admin-unlocked";
+const UNLOCK_AT_KEY = "admin-unlocked-at";
+const LOCK_TTL_MS = 30 * 60 * 1000; // 30분 무활동 자동 재잠금
+const FAIL_KEY = "admin-pw-fail";
+const BLOCK_UNTIL_KEY = "admin-pw-block-until";
 
 function AdminPage() {
   const { user } = Route.useRouteContext();
@@ -41,14 +46,28 @@ function AdminPage() {
   });
 
   // 비밀번호를 맞힌 뒤에만 관리 기능을 보여 줍니다. 이 탭을 닫으면 다시 잠깁니다.
-  const [unlocked, setUnlocked] = useState(() => sessionStorage.getItem(UNLOCK_KEY) === user.id);
+  const [unlocked, setUnlocked] = useState(() => {
+    const ok = sessionStorage.getItem(UNLOCK_KEY) === user.id;
+    const at = Number(sessionStorage.getItem(UNLOCK_AT_KEY) ?? "0");
+    if (!ok || !at || Date.now() - at > LOCK_TTL_MS) {
+      sessionStorage.removeItem(UNLOCK_KEY);
+    sessionStorage.removeItem(UNLOCK_AT_KEY);
+      sessionStorage.removeItem(UNLOCK_AT_KEY);
+      return false;
+    }
+    return true;
+  });
   const unlock = () => {
     sessionStorage.setItem(UNLOCK_KEY, user.id);
+    sessionStorage.setItem(UNLOCK_AT_KEY, String(Date.now()));
+    sessionStorage.removeItem(FAIL_KEY);
+    sessionStorage.removeItem(BLOCK_UNTIL_KEY);
     setUnlocked(true);
   };
 
   const signOut = async () => {
     sessionStorage.removeItem(UNLOCK_KEY);
+    sessionStorage.removeItem(UNLOCK_AT_KEY);
     await queryClient.cancelQueries();
     queryClient.clear();
     await supabase.auth.signOut();
@@ -102,6 +121,7 @@ function AdminPage() {
         {admin.data === true && !unlocked && <PasswordGate onUnlock={unlock} />}
         {admin.data === true && unlocked && (
           <>
+            <AdminSupportRequests />
             <RecentPriceUpdate />
             <AnnualAssetUpload />
             <MolitTradeUpload />
@@ -120,15 +140,34 @@ function AdminPage() {
 
 function PasswordGate({ onUnlock }: { onUnlock: () => void }) {
   const [password, setPassword] = useState("");
+  const [blockMsg, setBlockMsg] = useState<string | null>(null);
   const check = useMutation({
     mutationFn: async (value: string) => {
+      const blockUntil = Number(sessionStorage.getItem(BLOCK_UNTIL_KEY) ?? "0");
+      if (blockUntil > Date.now()) {
+        const remainSec = Math.ceil((blockUntil - Date.now()) / 1000);
+        throw new Error(`비밀번호 연속 실패로 잠겼습니다. ${remainSec}초 후 다시 시도하세요.`);
+      }
       const { data, error } = await supabase.rpc("verify_admin_password", { _password: value });
       if (error) throw new Error(error.message);
       return data === true;
     },
     onSuccess: (ok) => {
-      if (ok) onUnlock();
-      else setPassword("");
+      if (ok) {
+        setBlockMsg(null);
+        onUnlock();
+      } else {
+        const fails = Number(sessionStorage.getItem(FAIL_KEY) ?? "0") + 1;
+        sessionStorage.setItem(FAIL_KEY, String(fails));
+        if (fails >= 5) {
+          sessionStorage.setItem(BLOCK_UNTIL_KEY, String(Date.now() + 5 * 60 * 1000));
+          sessionStorage.setItem(FAIL_KEY, "0");
+          setBlockMsg("비밀번호 5회 연속 실패로 5분간 입력이 차단되었습니다.");
+        } else {
+          setBlockMsg(`비밀번호가 맞지 않습니다. (${fails}/5회 실패)`);
+        }
+        setPassword("");
+      }
     },
   });
   const onSubmit = (e: FormEvent) => {
@@ -159,9 +198,9 @@ function PasswordGate({ onUnlock }: { onUnlock: () => void }) {
           onChange={(e) => setPassword(e.target.value)}
           className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground outline-hidden focus-visible:ring-3 focus-visible:ring-ring/40"
         />
-        {check.isSuccess && check.data === false && (
+        {blockMsg && (
           <p role="alert" className="text-sm text-destructive">
-            비밀번호가 맞지 않습니다.
+            {blockMsg}
           </p>
         )}
         {check.isError && (
