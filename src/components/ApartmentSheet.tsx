@@ -163,7 +163,7 @@ export function ApartmentSheet({ data, apartmentId, onClose, onSelectMember }: A
         {/* 현재 기준 추정 시세차익 배너 (모바일에서도 1줄 유지) */}
         <div className="mt-3 flex items-center justify-between gap-2 rounded-lg bg-muted/70 px-2.5 py-2 text-[10px] leading-none sm:text-[11px]">
           <span className="min-w-0 truncate whitespace-nowrap text-muted-foreground">
-            {h.status === "매도" ? "신고가 기준 차액 (매도 - 최초신고)" : "신고가 대비 추정 차액 (실거래 - 신고가)"}
+            {h.status === "매도" ? "신고가액 대비 매도가 차이 (단순 비교·참고용)" : "신고가액 대비 최근 실거래가 차이 (단순 비교·참고용)"}
           </span>
           {val.isRecentTrade ? (
             <span
@@ -175,7 +175,7 @@ export function ApartmentSheet({ data, apartmentId, onClose, onSelectMember }: A
                     : "text-foreground"
               }`}
             >
-              {val.isRealized ? `예상 차액 ${formatPriceDiff(val.diffEok)} (매도신고 ${formatPrice(val.currentEok)})` : `예상 차액 ${formatPriceDiff(val.diffEok)} (최근실거래 ${formatPrice(val.currentEok)})`}
+              {val.isRealized ? `${formatPriceDiff(val.diffEok)} (매도신고 ${formatPrice(val.currentEok)})` : `${formatPriceDiff(val.diffEok)} (최근실거래 ${formatPrice(val.currentEok)})` }
             </span>
           ) : (
             <span className="shrink-0 whitespace-nowrap font-medium text-muted-foreground">

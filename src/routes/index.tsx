@@ -9,8 +9,6 @@ import { MapSearchBar, type FocusLocation } from "@/components/MapSearchBar";
 import { MemberSearch } from "@/components/MemberSearch";
 import { NoticeDialog } from "@/components/NoticeDialog";
 import { SupportRequestModal } from "@/components/SupportRequestModal";
-// 푸터 JSX 내부에 배치
-<SupportRequestModal />
 import {
   DEFAULT_PRICE_RANGE,
   PriceRangeFilter,
@@ -380,7 +378,10 @@ function Index() {
 
         <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-t bg-background px-3 py-1">
           <p className="min-w-0 text-[10px] leading-tight text-muted-foreground">{DISCLAIMER}</p>
-          <NoticeDialog />
+          <div className="flex shrink-0 items-center gap-1.5">
+            <SupportRequestModal />
+            <NoticeDialog />
+          </div>
         </div>
 
         <nav aria-label="메뉴" className="flex shrink-0 border-t bg-background">
