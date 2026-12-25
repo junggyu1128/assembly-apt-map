@@ -7,6 +7,7 @@ import { geocodeAddress, isGenericApartmentName, resolveApartmentFromAddress } f
 import { StatusBadge } from "@/components/StatusBadge";
 import { DISCLAIMER } from "@/data/holdings";
 import { supabase } from "@/integrations/supabase/client";
+import { AnnualAssetUpload } from "@/components/AnnualAssetUpload";
 import {
   CSV_COLUMNS,
   CSV_TEMPLATE,
@@ -27,8 +28,10 @@ export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({
     meta: [
       { title: "관리자 | 정치인따라강남가자" },
+      <AnnualAssetUpload />
       { name: "description", content: "국회의원 아파트 데이터를 CSV·Excel로 추가·수정하는 관리자 페이지" },
       { name: "robots", content: "noindex" },
+    
     ],
   }),
   component: AdminPage,
