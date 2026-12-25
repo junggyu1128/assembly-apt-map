@@ -1,0 +1,53 @@
+name: Annual Asset Excel Import (국회고위공직자 정기재산신고 엑셀 반영)
+
+on:
+  push:
+    paths:
+      - 'data/annual-assets/*.xlsx'
+      - 'data/annual-assets/*.xls'
+      - 'data/annual-assets/*.csv'
+  workflow_dispatch:
+    inputs:
+      file_path:
+        description: '업로드된 파일 경로 (예: data/annual-assets/2027_assets.xlsx)'
+        required: true
+      report_date:
+        description: '신고 기준일 (예: 2027-03-26)'
+        required: true
+      dry_run:
+        description: 'DB 반영 전 검증만 실행 (true/false)'
+        required: false
+        default: 'true'
+
+jobs:
+  import-assets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install pandas openpyxl requests
+
+      - name: Parse and import asset file
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          FILE_PATH: ${{ github.event.inputs.file_path }}
+          REPORT_DATE: ${{ github.event.inputs.report_date }}
+          DRY_RUN: ${{ github.event.inputs.dry_run || 'true' }}
+        run: python scripts/import_annual_assets.py
+
+      - name: Upload import report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: annual-asset-import-report
+          path: asset_import_*.csv
+          if-no-files-found: ignore
