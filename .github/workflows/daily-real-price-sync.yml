@@ -1,0 +1,36 @@
+name: Daily Real Price Sync (1일 1회 실거래가 자동 업데이트)
+
+on:
+  schedule:
+    # 매일 한국시간(KST) 새벽 4시 = UTC 전날 19:00
+    - cron: '0 19 * * *'
+  workflow_dispatch:
+    inputs:
+      force_full:
+        description: '전 지역 12개월 전체 강제 재조회 (true/false)'
+        required: false
+        default: 'false'
+
+jobs:
+  sync-real-prices:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install requests
+
+      - name: Run daily real price sync
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+          FORCE_FULL: ${{ github.event.inputs.force_full || 'false' }}
+        run: python scripts/daily_real_price_sync.py
