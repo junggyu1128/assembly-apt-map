@@ -363,6 +363,7 @@ export function MemberSearch({ data, initialQuery = "", onSelectApartment }: Mem
                               <span className="text-muted-foreground">
                                 {formatPyeong(h.area)} ({h.area}㎡) · 신고가{" "}
                                 <strong className="text-foreground">{formatPrice(h.price)}</strong>
+                                {h.date ? `(${h.date} 기준)` : ""}
                               </span>
                               {val.isRecentTrade && (
                                 <span

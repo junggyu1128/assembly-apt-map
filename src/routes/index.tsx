@@ -198,9 +198,14 @@ function Index() {
     if (!shownWithPrice.some((a) => a.id === aptId)) {
       setPriceRange(DEFAULT_PRICE_RANGE);
     }
-    if (!shown.some((a) => a.id === aptId)) {
+    const inCurrentFilter = shown.some((a) => a.id === aptId);
+    if (!inCurrentFilter) {
       didInitFilterRef.current = true;
       void navigate({ to: "/", search: { scope: "all" }, replace: true });
+    } else if (!isMap) {
+      // 국회의원별 조회·통계 탭에서 현재 필터 내 아파트를 클릭해도 항상 지도 탭으로 전환
+      didInitFilterRef.current = true;
+      void navigate({ to: "/", search: { ...filterSearch }, replace: true });
     }
     setSelectedId(aptId);
     const aptObj = data.apartments.find((a) => a.id === aptId);
