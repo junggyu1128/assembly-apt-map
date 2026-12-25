@@ -1,26 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { Download, Lock, LogOut, MapPin, RefreshCw, Trash2, Upload } from "lucide-react";
+import { Lock, LogOut, MapPin, RefreshCw, Trash2, Upload } from "lucide-react";
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { geocodeAddress, isGenericApartmentName, resolveApartmentFromAddress } from "@/components/KakaoMap";
 import { StatusBadge } from "@/components/StatusBadge";
 import { DISCLAIMER } from "@/data/holdings";
 import { supabase } from "@/integrations/supabase/client";
 import { AnnualAssetUpload } from "@/components/AnnualAssetUpload";
-import {
-  CSV_COLUMNS,
-  CSV_TEMPLATE,
-  decodeCsv,
-  parseImport,
-  parseImportTable,
-  type ImportError,
-  type ImportParseResult,
-} from "@/lib/csv-import";
 import { allHoldings, formatManwon, formatPrice, formatTerms } from "@/lib/holdings";
-import { isExcelFile, isLegacyExcelFile, readExcelTable } from "@/lib/excel-import";
 import { datasetQuery } from "@/lib/holdings-data";
-import { planImport, saveImport } from "@/lib/import-holdings";
 import { updateRecentPrices } from "@/lib/real-price.functions";
 import { parseMolitTradeFiles, saveMolitTrades, type TradeImportSummary } from "@/lib/trade-import";
 
@@ -28,7 +17,7 @@ export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({
     meta: [
       { title: "관리자 | 정치인따라강남가자" },
-      { name: "description", content: "국회의원 아파트 데이터를 CSV·Excel로 추가·수정하는 관리자 페이지" },
+      { name: "description", content: "국회의원 아파트 데이터를 관리하는 관리자 페이지" },
       { name: "robots", content: "noindex" },
     ],
   }),
@@ -36,17 +25,6 @@ export const Route = createFileRoute("/_authenticated/admin")({
 });
 
 const UNLOCK_KEY = "admin-unlocked";
-
-function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 30_000);
-}
 
 function AdminPage() {
   const { user } = Route.useRouteContext();
@@ -128,7 +106,6 @@ function AdminPage() {
             <AnnualAssetUpload />
             <MolitTradeUpload />
             <RegeocodeApartments />
-            <CsvUpload />
             <CurrentData />
           </>
         )}
@@ -492,217 +469,6 @@ function RegeocodeApartments() {
   );
 }
 
-function CsvUpload() {
-  const queryClient = useQueryClient();
-  const { data } = useQuery(datasetQuery);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [fileName, setFileName] = useState("");
-  const [parsed, setParsed] = useState<ImportParseResult | null>(null);
-  const [done, setDone] = useState<{ saved: number; errors: ImportError[] } | null>(null);
-  const [fileError, setFileError] = useState("");
-  const [geo, setGeo] = useState<{ done: number; total: number } | null>(null);
-
-  const save = useMutation({
-    mutationFn: async () => {
-      if (!parsed) return { saved: 0, errors: [] };
-      const plan = await planImport(
-        parsed.rows,
-        data?.apartments ?? [],
-        geocodeAddress,
-        (d, total) => setGeo({ done: d, total }),
-        data?.members ?? [],
-      );
-      setGeo(null);
-      const saved = plan.rows.length > 0 ? await saveImport(plan) : 0;
-      return { saved, errors: plan.errors };
-    },
-    onSuccess: async (result) => {
-      setDone(result);
-      setParsed(null);
-      setFileName("");
-      if (inputRef.current) inputRef.current.value = "";
-      await queryClient.invalidateQueries({ queryKey: datasetQuery.queryKey });
-    },
-    onSettled: () => setGeo(null),
-  });
-  const noCoords = parsed ? parsed.rows.filter((r) => r.lat === null || r.lng === null).length : 0;
-
-  const onFile = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    setDone(null);
-    save.reset();
-    setFileError("");
-    setParsed(null);
-    if (!file) {
-      setFileName("");
-      return;
-    }
-    setFileName(file.name);
-    if (isLegacyExcelFile(file.name)) {
-      setFileError("예전 Excel 형식(.xls)은 읽을 수 없습니다. Excel에서 .xlsx로 다시 저장해 올려 주세요.");
-      return;
-    }
-    try {
-      const buffer = await file.arrayBuffer();
-      setParsed(
-        isExcelFile(file.name) ? parseImportTable(await readExcelTable(buffer)) : parseImport(decodeCsv(buffer)),
-      );
-    } catch {
-      setFileError("파일을 읽지 못했습니다. CSV 또는 Excel(.xlsx) 파일인지 확인해 주세요.");
-    }
-  };
-
-  const downloadTemplate = () =>
-    downloadBlob(new Blob(["\uFEFF" + CSV_TEMPLATE], { type: "text/csv;charset=utf-8" }), "국회의원_아파트_양식.csv");
-
-  return (
-    <section className="rounded-xl border bg-card p-5 shadow-sm">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
-        <div className="min-w-0">
-          <h2 className="text-base font-bold text-foreground">CSV·Excel로 추가·수정</h2>
-          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            한 줄에 보유·매도 내역 1건을 적습니다. 의원명·아파트명·주소·기준일이 이미 있는 내역과 같으면
-            새 값으로 수정되고, 없으면 추가됩니다.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={downloadTemplate}
-          className="inline-flex shrink-0 items-center gap-1 rounded-md border bg-background px-3 py-1.5 text-xs font-semibold text-foreground transition-colors hover:bg-accent"
-        >
-          <Download className="size-3.5" />
-          양식 받기
-        </button>
-      </div>
-
-      <p className="mt-3 break-keep rounded-md bg-muted px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-        첫 줄 열 이름: <span className="font-medium text-foreground">{CSV_COLUMNS.join(", ")}</span>
-        <br />
-        신고가액은 억 단위(예: 24, 18.5억), 대수가 여러 개면 "21,22"처럼 따옴표로 묶어 주세요. 위도·경도를
-        비우면 주소로 위치를 자동으로 찾습니다. Excel 파일(.xlsx)은 첫 번째 시트를 읽으며, 여러 대수는
-        21대,22대처럼 적어 주세요.
-      </p>
-
-      <label className="mt-4 flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-input bg-background px-4 py-6 text-sm font-semibold text-foreground transition-colors hover:border-primary hover:bg-accent">
-        <Upload className="size-4 text-primary" />
-        <span className="truncate">{fileName || "CSV 또는 Excel 파일 선택"}</span>
-        <input ref={inputRef} type="file" accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={onFile} className="sr-only" />
-      </label>
-
-      {fileError && (
-        <p role="alert" className="mt-3 text-sm text-destructive">
-          {fileError}
-        </p>
-      )}
-      {parsed && (
-        <div className="mt-4 space-y-3">
-          <p className="text-sm text-foreground">
-            저장할 수 있는 내역 <span className="font-bold text-primary">{parsed.rows.length}건</span>
-            {parsed.errors.length > 0 && (
-              <>
-                , 문제가 있어 제외되는 줄{" "}
-                <span className="font-bold text-destructive">{parsed.errors.length}건</span>
-              </>
-            )}
-          </p>
-          <ErrorList errors={parsed.errors} />
-          {noCoords > 0 && (
-            <p className="text-xs text-muted-foreground">
-              위도·경도가 비어 있는 {noCoords}건은 저장할 때 주소로 위치를 자동으로 찾습니다.
-            </p>
-          )}
-          {parsed.rows.length > 0 && (
-            <div className="max-h-64 overflow-auto rounded-md border">
-              <table className="w-full min-w-[640px] text-left text-xs">
-                <thead className="sticky top-0 bg-muted text-muted-foreground">
-                  <tr>
-                    {["줄", "의원", "아파트", "면적", "소유형태", "상태", "신고가액", "기준일"].map((h) => (
-                      <th key={h} className="px-2 py-1.5 font-medium">
-                        {h}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {parsed.rows.map((r) => (
-                    <tr key={r.line} className="border-t">
-                      <td className="px-2 py-1.5 text-muted-foreground">{r.line}</td>
-                      <td className="px-2 py-1.5">
-                        {r.memberName} · {r.party} · {formatTerms(r.terms)}
-                      </td>
-                      <td className="px-2 py-1.5">{r.apartmentName}</td>
-                      <td className="px-2 py-1.5">{r.area}㎡</td>
-                      <td className="px-2 py-1.5">{r.ownership}</td>
-                      <td className="px-2 py-1.5">{r.status}</td>
-                      <td className="px-2 py-1.5 font-semibold">{formatPrice(r.price)}</td>
-                      <td className="px-2 py-1.5">{r.date}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          <button
-            type="button"
-            disabled={parsed.rows.length === 0 || save.isPending}
-            onClick={() => save.mutate()}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
-          >
-            {save.isPending ? (geo ? "위치 찾는 중…" : "저장하는 중…") : `${parsed.rows.length}건 저장`}
-          </button>
-          {save.isPending && (
-            <div role="status" className="space-y-1.5">
-              <p className="text-xs text-muted-foreground">
-                {geo
-                  ? `주소로 위도·경도를 찾는 중… (${geo.done}/${geo.total}줄)`
-                  : "위치를 모두 확인했습니다. 저장하는 중…"}
-              </p>
-              <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                <div
-                  className="h-full rounded-full bg-primary transition-[width] duration-200"
-                  style={{ width: `${geo ? Math.round((geo.done / Math.max(geo.total, 1)) * 100) : 100}%` }}
-                />
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {save.isError && (
-        <p className="mt-3 text-sm text-destructive">
-          저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.
-        </p>
-      )}
-      {done && (
-        <div className="mt-4 space-y-2">
-          <p role="status" className="text-sm font-semibold text-foreground">
-            {done.saved}건을 저장했습니다.
-          </p>
-          {done.errors.length > 0 && (
-            <p className="text-sm text-destructive">
-              주소로 위치를 찾지 못해 저장하지 않은 줄 {done.errors.length}건
-            </p>
-          )}
-          <ErrorList errors={done.errors} />
-        </div>
-      )}
-    </section>
-  );
-}
-
-function ErrorList({ errors }: { errors: ImportError[] }) {
-  if (errors.length === 0) return null;
-  return (
-    <ul className="max-h-40 space-y-1 overflow-auto rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-      {errors.map((e, i) => (
-        <li key={`${e.line}-${i}`}>
-          {e.line}번째 줄: {e.message}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 function CurrentData() {
   const queryClient = useQueryClient();
   const { data, isPending } = useQuery(datasetQuery);
@@ -716,69 +482,15 @@ function CurrentData() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: datasetQuery.queryKey }),
   });
 
-  const removeAll = useMutation({
-    mutationFn: async () => {
-      // 보유·매도 내역, 아파트, 의원 테이블을 순서대로 전체 삭제합니다.
-      const { error: hErr } = await supabase
-        .from("holdings")
-        .delete()
-        .neq("id", "00000000-0000-0000-0000-000000000000");
-      if (hErr) throw new Error(hErr.message);
-
-      const { error: aErr } = await supabase
-        .from("apartments")
-        .delete()
-        .neq("id", "00000000-0000-0000-0000-000000000000");
-      if (aErr) throw new Error(aErr.message);
-
-      const { error: mErr } = await supabase
-        .from("members")
-        .delete()
-        .neq("id", "00000000-0000-0000-0000-000000000000");
-      if (mErr) throw new Error(mErr.message);
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: datasetQuery.queryKey }),
-  });
-
-  const handleDeleteAll = () => {
-    if (rows.length === 0) return;
-    const ok = window.confirm(
-      `저장된 내역 ${rows.length}건과 연결된 의원·아파트 데이터를 모두 삭제할까요?\n삭제된 데이터는 복구할 수 없습니다.`,
-    );
-    if (!ok) return;
-    const typed = window.prompt('전체 삭제를 진행하려면 "전체삭제"를 입력해 주세요.');
-    if (typed?.trim() !== "전체삭제") {
-      if (typed !== null) window.alert('입력 문구가 일치하지 않아 취소되었습니다.');
-      return;
-    }
-    removeAll.mutate();
-  };
-
   return (
     <section className="rounded-xl border bg-card p-5 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-bold text-foreground">저장된 내역 {data ? `${rows.length}건` : ""}</h2>
-        {rows.length > 0 && (
-          <button
-            type="button"
-            disabled={removeAll.isPending || remove.isPending}
-            onClick={handleDeleteAll}
-            className="inline-flex items-center gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs font-semibold text-destructive transition-colors hover:bg-destructive hover:text-destructive-foreground disabled:opacity-50"
-          >
-            <Trash2 className="size-3.5" />
-            {removeAll.isPending ? "전체 삭제 중…" : "전체 삭제"}
-          </button>
-        )}
       </div>
       {isPending && <p className="mt-2 text-sm text-muted-foreground">불러오는 중…</p>}
-      {(remove.isError || removeAll.isError) && (
+      {remove.isError && (
         <p className="mt-2 text-sm text-destructive">
-          {removeAll.error?.message || remove.error?.message || "삭제하지 못했습니다."}
-        </p>
-      )}
-      {removeAll.isSuccess && (
-        <p role="status" className="mt-2 text-sm font-semibold text-foreground">
-          저장된 모든 내역을 삭제했습니다.
+          {remove.error?.message || "삭제하지 못했습니다."}
         </p>
       )}
       {data && rows.length === 0 && (
