@@ -406,6 +406,7 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect, focusLoca
   chartCacheRef.current = chartCacheMap;
 
   const bubblesRef = useRef(new Map<string, BubbleEntry>());
+  const clusterOverlaysRef = useRef<KakaoOverlay[]>([]);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
   const selectedIdRef = useRef(selectedId);
@@ -454,12 +455,81 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect, focusLoca
   shownIdsRef.current = shownIds;
 
   // 현재 화면(viewport + 여유 25%) 안의 필터 통과 단지들만 말풍선을 지연 생성/부착
+  // 지도 축소 시(level >= 7): 지역별(시/도 또는 구/시) 단지 개수 클러스터 말풍선만 표시
+  // 지도 확대 시(level <= 6): 개별 아파트 말풍선 표시
   const syncVisibleOverlays = useCallback(() => {
     const map = mapRef.current;
     const kakao = kakaoRef.current;
     const pd = processedRef.current;
     const curData = dataRef.current;
     if (!map || !kakao || !pd || !curData) return;
+
+    const level = map.getLevel();
+    const bubbles = bubblesRef.current;
+    const prevClusters = clusterOverlaysRef.current;
+    for (const ov of prevClusters) ov.setMap(null);
+    clusterOverlaysRef.current = [];
+
+    if (level >= 7) {
+      // 축소 상태: 개별 말풍선 모두 숨김
+      for (const entry of bubbles.values()) {
+        if (entry.attached) {
+          entry.overlay.setMap(null);
+          entry.attached = false;
+        }
+      }
+
+      const activeIds = shownIdsRef.current;
+      const groups = new Map<string, { label: string; count: number; latSum: number; lngSum: number }>();
+
+      for (const apt of pd.koreaApts) {
+        if (!activeIds.has(apt.id)) continue;
+        const tokens = apt.address.trim().split(/\s+/);
+        // 광역 축소(level >= 9): 시/도 기준, 중간 축소(level 7~8): 시/구 기준
+        const regionLabel =
+          level >= 9
+            ? (tokens[0] ?? "기타")
+                .replace(/특별시|광역시|특별자치시|특별자치도/gu, "")
+                .replace(/경기도/gu, "경기")
+                .replace(/강원도/gu, "강원")
+                .replace(/충청북도/gu, "충북")
+                .replace(/충청남도/gu, "충남")
+                .replace(/전라북도/gu, "전북")
+                .replace(/전라남도/gu, "전남")
+                .replace(/경상북도/gu, "경북")
+                .replace(/경상남도/gu, "경남")
+            : tokens.length >= 2
+              ? tokens[1]!
+              : (tokens[0] ?? "기타");
+
+        const g = groups.get(regionLabel) ?? { label: regionLabel, count: 0, latSum: 0, lngSum: 0 };
+        g.count += 1;
+        g.latSum += apt.lat;
+        g.lngSum += apt.lng;
+        groups.set(regionLabel, g);
+      }
+
+      const nextClusters: KakaoOverlay[] = [];
+      for (const g of groups.values()) {
+        const avgLat = g.latSum / g.count;
+        const avgLng = g.lngSum / g.count;
+        const el = createClusterBubble(g.label, g.count, () => {
+          const nextLevel = level >= 9 ? 7 : 5;
+          moveMapTo(map, kakao, avgLat, avgLng, nextLevel);
+          syncRef.current();
+        });
+        const overlay = new kakao.maps.CustomOverlay({
+          position: new kakao.maps.LatLng(avgLat, avgLng),
+          content: el,
+          yAnchor: 0.5,
+          clickable: true,
+        });
+        overlay.setMap(map);
+        nextClusters.push(overlay);
+      }
+      clusterOverlaysRef.current = nextClusters;
+      return;
+    }
 
     const bounds = map.getBounds?.();
     const sw = bounds?.getSouthWest?.();
@@ -490,7 +560,6 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect, focusLoca
 
     const activeIds = shownIdsRef.current;
     const selId = selectedIdRef.current;
-    const bubbles = bubblesRef.current;
 
     for (const apt of pd.koreaApts) {
       const coords = pd.displayCoords.get(apt.id) ?? { lat: apt.lat, lng: apt.lng };
@@ -607,6 +676,8 @@ export function KakaoMap({ data, shown, selectedId, visible, onSelect, focusLoca
       cancelled = true;
       for (const { overlay } of bubbles.values()) overlay.setMap(null);
       bubbles.clear();
+      for (const ov of clusterOverlaysRef.current) ov.setMap(null);
+      clusterOverlaysRef.current = [];
       mapRef.current = null;
     };
   }, [attempt]);
@@ -831,4 +902,45 @@ function createBubble(
     onClick();
   });
   return { el, priceEl: price };
+}
+
+function createClusterBubble(label: string, count: number, onClick: () => void): HTMLElement {
+  const el = document.createElement("button");
+  el.type = "button";
+  el.setAttribute("aria-label", `${label} ${count}개 단지 확대 보기`);
+  Object.assign(el.style, {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "5px",
+    padding: "6px 11px",
+    borderRadius: "9999px",
+    backgroundColor: "#1d4ed8",
+    border: "2px solid #ffffff",
+    boxShadow: "0 3px 10px rgba(15, 23, 42, 0.28)",
+    color: "#ffffff",
+    fontSize: "12px",
+    fontWeight: "700",
+    whiteSpace: "nowrap",
+    cursor: "pointer",
+  });
+
+  const nameSpan = document.createElement("span");
+  nameSpan.textContent = label;
+
+  const countSpan = document.createElement("span");
+  countSpan.textContent = `${count}개`;
+  Object.assign(countSpan.style, {
+    backgroundColor: "rgba(255,255,255,0.22)",
+    borderRadius: "9999px",
+    padding: "1px 6px",
+    fontSize: "11px",
+    fontWeight: "800",
+  });
+
+  el.append(nameSpan, countSpan);
+  el.addEventListener("click", (e) => {
+    e.stopPropagation();
+    onClick();
+  });
+  return el;
 }

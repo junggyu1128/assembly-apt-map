@@ -133,6 +133,18 @@ function Index() {
   // 동일 단지 통합 + 중복 제거 + 매도 내역 제외 + 전직 의원 퇴직 시 보유 정규화
   const data = useMemo(() => (rawData ? normalizeDataset(rawData) : undefined), [rawData]);
 
+  // 전체 보유 내역 중 가장 최신 실거래가 업데이트 기준 일자 (각 메뉴 우측 상단 공통 표기)
+  const latestDealDate = useMemo(() => {
+    if (!data) return null;
+    let maxDate = "";
+    for (const h of data.holdings) {
+      if (h.recentDealDate && h.recentDealDate > maxDate) {
+        maxDate = h.recentDealDate;
+      }
+    }
+    return maxDate ? maxDate.replace(/-/g, ".") : null;
+  }, [data]);
+
   useEffect(() => {
     if (!apt || !data) return;
     const exists = data.apartments.some((a) => a.id === apt);
@@ -216,12 +228,21 @@ function Index() {
     <div className="min-h-dvh bg-secondary">
       <div className="mx-auto flex h-dvh max-w-[480px] flex-col overflow-hidden bg-background shadow-sheet">
 
-        <header className="flex shrink-0 items-center gap-2 border-b bg-background px-4 py-3">
-          <img src="/favicon.png" alt="" className="size-8 shrink-0 object-contain" />
-          <h1 className="text-base font-extrabold tracking-tight text-foreground">정치인따라강남가자</h1>
-          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-            국회의원 보유 아파트 현황
-          </span>
+        <header className="flex shrink-0 items-center justify-between gap-2 border-b bg-background px-4 py-2.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <img src="/favicon.png" alt="" className="size-8 shrink-0 object-contain" />
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-extrabold leading-tight tracking-tight text-foreground">
+                정치인따라강남가자
+              </h1>
+              <p className="truncate text-[10px] text-muted-foreground">국회의원 보유 아파트 현황</p>
+            </div>
+          </div>
+          {latestDealDate && (
+            <span className="shrink-0 whitespace-nowrap rounded-md bg-muted px-2 py-1 text-[10px] font-semibold text-muted-foreground">
+              실거래 기준 {latestDealDate}
+            </span>
+          )}
         </header>
 
         <main className="relative min-h-0 flex-1">
@@ -327,7 +348,13 @@ function Index() {
             </div>
           )}
 
-          {data && activeTab === "members" && <MemberSearch data={data} initialQuery={member ?? ""} />}
+          {data && activeTab === "members" && (
+            <MemberSearch
+              data={data}
+              initialQuery={member ?? ""}
+              onSelectApartment={(aptId) => handleSelectSearchedApartment(aptId)}
+            />
+          )}
           {data && activeTab === "stats" && (
             <StatsDashboard
               data={data}

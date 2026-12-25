@@ -20,11 +20,13 @@ import { StatusBadge } from "@/components/StatusBadge";
 interface MemberSearchProps {
   data: Dataset;
   initialQuery?: string;
+  /** 국회의원이 보유한 아파트 클릭 시 지도로 이동 */
+  onSelectApartment?: (apartmentId: string) => void;
 }
 
 type TermFilter = "all" | "current" | "former";
 
-export function MemberSearch({ data, initialQuery = "" }: MemberSearchProps) {
+export function MemberSearch({ data, initialQuery = "", onSelectApartment }: MemberSearchProps) {
   const [query, setQuery] = useState(initialQuery);
   const [termFilter, setTermFilter] = useState<TermFilter>("all");
   const [selectedParty, setSelectedParty] = useState<string>("all");
@@ -332,37 +334,51 @@ export function MemberSearch({ data, initialQuery = "" }: MemberSearchProps) {
                       const gainPositive = val.diffEok > 0.05;
                       const gainNegative = val.diffEok < -0.05;
                       return (
-                        <li key={h.id} className="rounded-lg border bg-background p-3">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-bold text-foreground">
-                                {h.apartment.name}
-                              </p>
-                              <p className="truncate text-xs text-muted-foreground">
-                                {h.apartment.address}
-                              </p>
+                        <li key={h.id}>
+                          <button
+                            type="button"
+                            onClick={() => onSelectApartment?.(h.apartment.id)}
+                            disabled={!onSelectApartment}
+                            className={`w-full rounded-lg border bg-background p-3 text-left transition-colors ${
+                              onSelectApartment ? "cursor-pointer hover:border-primary/50 hover:bg-accent/50" : ""
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-bold text-foreground">
+                                  {h.apartment.name}
+                                  {onSelectApartment && (
+                                    <span className="ml-1.5 text-[11px] font-semibold text-primary">
+                                      지도 ›
+                                    </span>
+                                  )}
+                                </p>
+                                <p className="truncate text-xs text-muted-foreground">
+                                  {h.apartment.address}
+                                </p>
+                              </div>
+                              <StatusBadge status={h.status} date={h.date} />
                             </div>
-                            <StatusBadge status={h.status} date={h.date} />
-                          </div>
-                          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <span className="text-muted-foreground">
-                              {formatPyeong(h.area)} ({h.area}㎡) · 신고가{" "}
-                              <strong className="text-foreground">{formatPrice(h.price)}</strong>
-                            </span>
-                            {val.isRecentTrade && (
-                              <span
-                                className={`font-bold ${
-                                  gainPositive
-                                    ? "text-rose-600"
-                                    : gainNegative
-                                      ? "text-blue-600"
-                                      : "text-foreground"
-                                }`}
-                              >
-                                {formatPriceDiff(val.diffEok)}
+                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <span className="text-muted-foreground">
+                                {formatPyeong(h.area)} ({h.area}㎡) · 신고가{" "}
+                                <strong className="text-foreground">{formatPrice(h.price)}</strong>
                               </span>
-                            )}
-                          </div>
+                              {val.isRecentTrade && (
+                                <span
+                                  className={`font-bold ${
+                                    gainPositive
+                                      ? "text-rose-600"
+                                      : gainNegative
+                                        ? "text-blue-600"
+                                        : "text-foreground"
+                                  }`}
+                                >
+                                  예상 차액 {formatPriceDiff(val.diffEok)}
+                                </span>
+                              )}
+                            </div>
+                          </button>
                         </li>
                       );
                     })}

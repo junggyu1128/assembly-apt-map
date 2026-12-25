@@ -175,7 +175,7 @@ export function ApartmentSheet({ data, apartmentId, onClose, onSelectMember }: A
                     : "text-foreground"
               }`}
             >
-              {val.isRealized ? `${formatPriceDiff(val.diffEok)} (매도신고 ${formatPrice(val.currentEok)})` : `${formatPriceDiff(val.diffEok)} (최근실거래 ${formatPrice(val.currentEok)})`}
+              {val.isRealized ? `예상 차액 ${formatPriceDiff(val.diffEok)} (매도신고 ${formatPrice(val.currentEok)})` : `예상 차액 ${formatPriceDiff(val.diffEok)} (최근실거래 ${formatPrice(val.currentEok)})`}
             </span>
           ) : (
             <span className="font-medium text-muted-foreground">
