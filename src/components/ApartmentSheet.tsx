@@ -160,14 +160,14 @@ export function ApartmentSheet({ data, apartmentId, onClose, onSelectMember }: A
           <StatusBadge status={h.status} date={h.date} />
         </div>
 
-        {/* 현재 기준 추정 시세차익 배너 */}
-        <div className="mt-3 flex items-center justify-between rounded-lg bg-muted/70 px-3 py-2 text-xs">
-          <span className="text-muted-foreground">
+        {/* 현재 기준 추정 시세차익 배너 (모바일에서도 1줄 유지) */}
+        <div className="mt-3 flex items-center justify-between gap-2 rounded-lg bg-muted/70 px-2.5 py-2 text-[10px] leading-none sm:text-[11px]">
+          <span className="min-w-0 truncate whitespace-nowrap text-muted-foreground">
             {h.status === "매도" ? "신고가 기준 차액 (매도 - 최초신고)" : "신고가 대비 추정 차액 (실거래 - 신고가)"}
           </span>
           {val.isRecentTrade ? (
             <span
-              className={`font-extrabold ${
+              className={`shrink-0 whitespace-nowrap font-extrabold tracking-tight ${
                 gainPositive
                   ? "text-rose-600"
                   : gainNegative
@@ -178,7 +178,7 @@ export function ApartmentSheet({ data, apartmentId, onClose, onSelectMember }: A
               {val.isRealized ? `예상 차액 ${formatPriceDiff(val.diffEok)} (매도신고 ${formatPrice(val.currentEok)})` : `예상 차액 ${formatPriceDiff(val.diffEok)} (최근실거래 ${formatPrice(val.currentEok)})`}
             </span>
           ) : (
-            <span className="font-medium text-muted-foreground">
+            <span className="shrink-0 whitespace-nowrap font-medium text-muted-foreground">
               실거래가 매칭 없음 (신고가 {formatPrice(h.price)})
             </span>
           )}
